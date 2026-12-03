@@ -1,13 +1,16 @@
 import type { NextConfig } from "next";
-import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 const nextConfig: NextConfig = {
-  images: { unoptimized: true },
-  experimental: { turbopackPluginRuntimeStrategy: "workerThreads" },
+  images: {
+    formats: ["image/avif", "image/webp"],
+  },
+  ...(process.env.VERCEL
+    ? {}
+    : {
+        experimental: {
+          turbopackPluginRuntimeStrategy: "workerThreads",
+        },
+      }),
 };
-
-if (process.env.NODE_ENV === "development") {
-  initOpenNextCloudflareForDev();
-}
 
 export default nextConfig;

@@ -5,6 +5,8 @@
   src: url("/fonts/Coworking.otf") format("opentype"), url("/fonts/Coworking.ttf") format("truetype");
   font-weight: 400;
   font-display: swap;
+  /* Solo espacio, puntuación básica, 0-9 y A-Z; excluye la 'm' minúscula vacía (U+006D) */
+  unicode-range: U+0020-005A;
 }
 
 @theme {
@@ -14,10 +16,11 @@
   --color-deep: #2f3b4b;
   --color-gold: #e4a546;
   --color-paper: #f6f5f2;
-  --font-display: "Coworking", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Coworking", var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 html { scroll-behavior: smooth; }
-body { background: var(--color-paper); color: var(--color-carbon); font-family: var(--font-display); }
+body { background: var(--color-paper); color: var(--color-carbon); font-family: var(--font-sans); }
 :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
