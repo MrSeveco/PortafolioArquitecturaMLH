@@ -74,7 +74,7 @@ export const sections: SiteSection[] = [
       {
         pdf: "Ploter.pdf",
         cover: "historia-2.jpg",
-        title: "Estación Saint Pancras — Ploter",
+        title: "Ploter",
         alt: "Portada de Estación Saint Pancras — Ploter (Londres, 1868)",
       },
     ],

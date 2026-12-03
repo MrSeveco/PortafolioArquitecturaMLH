@@ -2,11 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
-import type { SiteSection } from "@/content/sections";
+import type { MediaItem } from "@/types/content";
 
-export function SectionGallery({ section }: { section: SiteSection }) {
+type Props = {
+  items: MediaItem[];
+  /** Texto del visor (p. ej. nombre del nodo). */
+  label: string;
+  aspect?: "landscape" | "portrait";
+};
+
+export function SectionGallery({ items, label, aspect = "landscape" }: Props) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const total = section.images.length;
+  const total = items.length;
 
   const close = useCallback(() => setActiveIndex(null), []);
   const prev = useCallback(
@@ -34,16 +41,14 @@ export function SectionGallery({ section }: { section: SiteSection }) {
     };
   }, [activeIndex, close, prev, next]);
 
-  const aspectClass =
-    section.aspect === "portrait" ? "aspect-[3/4]" : "aspect-[4/3]";
-
-  const activeImage = activeIndex !== null ? section.images[activeIndex] : undefined;
+  const aspectClass = aspect === "portrait" ? "aspect-[3/4]" : "aspect-[4/3]";
+  const active = activeIndex !== null ? items[activeIndex] : undefined;
 
   return (
     <>
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-        {section.images.map((img, idx) => (
-          <li key={img.file}>
+        {items.map((img, idx) => (
+          <li key={img.id}>
             <figure className="group">
               <button
                 type="button"
@@ -52,34 +57,32 @@ export function SectionGallery({ section }: { section: SiteSection }) {
                 className={`relative block w-full overflow-hidden bg-slate-gray/10 ${aspectClass}`}
               >
                 <Image
-                  src={`/images/${section.folder}/${img.file}`}
+                  src={img.imageSrc}
                   alt={img.alt}
                   fill
                   sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                   className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                 />
               </button>
-              {img.caption && (
-                <figcaption className="mt-2 text-sm text-slate-blue">
-                  {img.caption}
-                </figcaption>
+              {img.title && (
+                <figcaption className="mt-2 text-sm text-slate-blue">{img.title}</figcaption>
               )}
             </figure>
           </li>
         ))}
       </ul>
 
-      {activeImage && activeIndex !== null && (
+      {active && activeIndex !== null && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={activeImage.alt}
+          aria-label={active.alt}
           onClick={close}
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-carbon/95 p-4 sm:p-8"
         >
           <div className="mb-3 flex w-full max-w-5xl items-center justify-between text-sm text-white/80">
             <span className="font-display uppercase tracking-widest text-gold">
-              {section.title} · {activeIndex + 1} / {total}
+              {label} · {activeIndex + 1} / {total}
             </span>
             <button
               type="button"
@@ -97,8 +100,8 @@ export function SectionGallery({ section }: { section: SiteSection }) {
           >
             <div className="relative h-[72vh] w-full">
               <Image
-                src={`/images/${section.folder}/${activeImage.file}`}
-                alt={activeImage.alt}
+                src={active.imageSrc}
+                alt={active.alt}
                 fill
                 sizes="100vw"
                 className="object-contain"
@@ -128,10 +131,8 @@ export function SectionGallery({ section }: { section: SiteSection }) {
             )}
           </div>
 
-          {activeImage.caption && (
-            <p className="mt-3 max-w-2xl text-center text-sm text-white/80">
-              {activeImage.caption}
-            </p>
+          {active.title && (
+            <p className="mt-3 max-w-2xl text-center text-sm text-white/80">{active.title}</p>
           )}
         </div>
       )}

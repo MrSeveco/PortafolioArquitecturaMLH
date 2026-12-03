@@ -2,14 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 export type NavItem = {
-  id: string;
+  href: string;
   label: string;
 };
 
 export function Header({ items }: { items: NavItem[] }) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     if (!open) return;
@@ -23,8 +26,8 @@ export function Header({ items }: { items: NavItem[] }) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-gray/20 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <a
-          href="#inicio"
+        <Link
+          href="/"
           aria-label="Mateo Londoño Herrera, inicio"
           onClick={() => setOpen(false)}
           className="shrink-0"
@@ -37,21 +40,28 @@ export function Header({ items }: { items: NavItem[] }) {
             className="h-11 w-auto sm:h-12 md:h-14"
             priority
           />
-        </a>
+        </Link>
 
         {/* Navegación escritorio */}
         <nav aria-label="Principal" className="hidden md:block">
           <ul className="flex items-center gap-6 font-display text-sm uppercase tracking-widest text-slate-blue lg:gap-8">
-            {items.map((item) => (
-              <li key={item.id}>
-                <a
-                  href={`#${item.id}`}
-                  className="block py-2 transition-colors hover:text-gold"
-                >
-                  {item.label}
-                </a>
-              </li>
-            ))}
+            {items.map((item) => {
+              const isActive =
+                pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`block py-2 transition-colors hover:text-gold ${
+                      isActive ? "text-gold" : ""
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </nav>
 
@@ -98,17 +108,24 @@ export function Header({ items }: { items: NavItem[] }) {
           className="border-t border-slate-gray/20 bg-white md:hidden"
         >
           <ul className="mx-auto flex max-w-6xl flex-col px-4 py-3 font-display text-sm uppercase tracking-widest text-slate-blue sm:px-6">
-            {items.map((item) => (
-              <li key={item.id} className="border-b border-slate-gray/10 last:border-b-0">
-                <a
-                  href={`#${item.id}`}
-                  onClick={() => setOpen(false)}
-                  className="block py-3.5 transition-colors hover:text-gold"
-                >
-                  {item.label}
-                </a>
-              </li>
-            ))}
+            {items.map((item) => {
+              const isActive =
+                pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <li key={item.href} className="border-b border-slate-gray/10 last:border-b-0">
+                  <Link
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => setOpen(false)}
+                    className={`block py-3.5 transition-colors hover:text-gold ${
+                      isActive ? "text-gold" : ""
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       )}
