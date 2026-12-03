@@ -1,12 +1,16 @@
 /**
- * Contenido del MVP (imágenes locales).
+ * Contenido del MVP (imágenes y documentos PDF locales).
  *
  * Cómo agregar una imagen:
- *  1. Copia el archivo dentro de la carpeta de la sección, p. ej. `public/images/proyectos/casa-1.jpg`.
- *  2. Agrega una entrada al arreglo `images` de esa sección con `file` (nombre del archivo) y `alt` (descripción).
- *     Opcionalmente `caption` para un pie de foto.
+ *  1. Copia el archivo dentro de `public/images/<folder>/`.
+ *  2. Agrega `{ file: "nombre.jpg", alt: "Descripción" }` en `images`.
  *
- * Mientras `images` esté vacío, la sección muestra un estado vacío.
+ * Cómo agregar un PDF con portada:
+ *  1. Copia el PDF en `public/docs/<folder>/documento.pdf`.
+ *  2. Copia su imagen de portada en `public/images/<folder>/documento.jpg`.
+ *  3. Agrega `{ pdf: "documento.pdf", cover: "documento.jpg", title: "Título" }` en `documents`.
+ *
+ * Mientras `images` y `documents` estén vacíos, la sección muestra un estado vacío.
  * Más adelante este archivo será reemplazado por la gestión desde el panel.
  */
 
@@ -16,16 +20,26 @@ export type SectionImage = {
   caption?: string;
 };
 
+export type SectionDocument = {
+  /** Archivo PDF dentro de public/docs/<folder>/ */
+  pdf: string;
+  /** Imagen de portada dentro de public/images/<folder>/ */
+  cover: string;
+  title: string;
+  alt?: string;
+};
+
 export type SiteSection = {
   id: string;
   label: string;
   title: string;
   eyebrow: string;
-  /** Carpeta bajo /public/images */
+  /** Carpeta bajo /public/images y /public/docs */
   folder: string;
   /** Proporción dominante de la cuadrícula */
   aspect?: "landscape" | "portrait";
   images: SectionImage[];
+  documents?: SectionDocument[];
 };
 
 const numbered = (
@@ -50,6 +64,20 @@ export const sections: SiteSection[] = [
     folder: "historia",
     aspect: "landscape",
     images: [],
+    documents: [
+      {
+        pdf: "Estación Saint Pancras.pdf",
+        cover: "historia-1.jpg",
+        title: "Estación Saint Pancras",
+        alt: "Portada de Estación Saint Pancras — Historia y Teoría II",
+      },
+      {
+        pdf: "Ploter.pdf",
+        cover: "historia-2.jpg",
+        title: "Estación Saint Pancras — Ploter",
+        alt: "Portada de Estación Saint Pancras — Ploter (Londres, 1868)",
+      },
+    ],
   },
   {
     id: "tecnologia",

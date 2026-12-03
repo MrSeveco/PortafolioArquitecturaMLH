@@ -1,4 +1,5 @@
 import { Header } from "@/components/Header";
+import { SectionDocuments } from "@/components/SectionDocuments";
 import { SectionGallery } from "@/components/SectionGallery";
 import { sections } from "@/content/sections";
 
@@ -64,8 +65,13 @@ export default function Home() {
               <h2 className="mb-8 break-words font-display text-2xl uppercase tracking-wide text-deep sm:mb-12 sm:text-4xl md:text-5xl">
                 {s.title}
               </h2>
-              {s.images.length > 0 ? (
-                <SectionGallery section={s} />
+              {s.images.length > 0 || (s.documents && s.documents.length > 0) ? (
+                <div className="space-y-12">
+                  {s.documents && s.documents.length > 0 && (
+                    <SectionDocuments section={s} />
+                  )}
+                  {s.images.length > 0 && <SectionGallery section={s} />}
+                </div>
               ) : (
                 <EmptyState folder={s.folder} />
               )}
