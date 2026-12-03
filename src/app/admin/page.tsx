@@ -2,37 +2,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { logoutAction } from "@/features/auth/actions";
 import { requireAdmin } from "@/features/auth/server";
-import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
+import { AdminTreeManager } from "@/features/nodes/components/AdminTreeManager";
+import { getAdminNodesData } from "@/features/nodes/queries";
 
 export const dynamic = "force-dynamic";
 
-type RootNodeRow = {
-  id: string;
-  slug: string;
-  title: string;
-  status: string;
-  sort_order: number;
-};
-
-const statusLabel: Record<string, string> = {
-  published: "Publicado",
-  draft: "Borrador",
-  archived: "Archivado",
-};
-
 export default async function AdminDashboardPage() {
   const user = await requireAdmin();
-  const supabase = await createSupabaseServerClient();
-
-  const { data: roots, error } = supabase
-    ? await supabase
-        .from("nodes")
-        .select("id, slug, title, status, sort_order")
-        .is("parent_id", null)
-        .order("sort_order")
-    : { data: null, error: null };
-
-  const rootRows = (roots ?? []) as RootNodeRow[];
+  const data = await getAdminNodesData();
 
   return (
     <div className="min-h-screen">
@@ -75,20 +52,21 @@ export default async function AdminDashboardPage() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
-        <div className="mb-10">
+        <div className="mb-8">
           <p className="font-display text-xs uppercase tracking-[0.3em] text-gold">
             Panel principal
           </p>
           <h1 className="mt-2 font-display text-3xl uppercase tracking-wide text-deep">
-            Secciones del portafolio
+            Estructura del portafolio
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-blue">
-            Sesión administrativa activa. La gestión completa de subcategorías,
-            imágenes, PDFs y fichas técnicas se habilitará en el siguiente paso.
+            Crea subcategorías y proyectos (hasta 4 niveles), ordénalos, edita
+            su ficha técnica y controla su publicación. La carga de imágenes y
+            PDFs se habilitará en el siguiente paso.
           </p>
         </div>
 
-        {error ? (
+        {!data.ok ? (
           <div
             role="alert"
             className="border border-gold/60 bg-white p-6 text-sm text-slate-blue"
@@ -103,32 +81,17 @@ export default async function AdminDashboardPage() {
               <code>docs/SUPABASE_SETUP.md</code>.
             </p>
           </div>
-        ) : rootRows.length === 0 ? (
+        ) : data.roots.length === 0 ? (
           <div className="border border-dashed border-slate-gray/60 bg-white p-8 text-center text-sm text-slate-blue">
             No hay secciones raíz cargadas todavía. Ejecuta{" "}
             <code>supabase/migrations/0002_seed_roots.sql</code>.
           </div>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {rootRows.map((node) => (
-              <li
-                key={node.id}
-                className="border border-slate-gray/25 bg-white p-5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-xs uppercase tracking-widest text-gold">
-                    /{node.slug}
-                  </span>
-                  <span className="border border-slate-gray/30 px-2 py-0.5 text-[11px] uppercase tracking-wider text-slate-blue">
-                    {statusLabel[node.status] ?? node.status}
-                  </span>
-                </div>
-                <h2 className="mt-4 font-display text-lg uppercase tracking-wide text-deep">
-                  {node.title}
-                </h2>
-              </li>
-            ))}
-          </ul>
+          <AdminTreeManager
+            roots={data.roots}
+            allNodes={data.nodes}
+            mediaCounts={data.mediaCounts}
+          />
         )}
       </main>
     </div>
