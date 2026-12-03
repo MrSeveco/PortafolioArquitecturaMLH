@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { reorderNodeAction, setNodeStatusAction } from "../actions";
 import { getSubtreeInfo } from "../tree-utils";
@@ -203,6 +204,13 @@ export function AdminTreeManager({ roots, allNodes, mediaCounts }: Props) {
                   + Subnodo
                 </button>
               )}
+
+              <Link
+                href={`/admin/nodes/${node.id}`}
+                className="border border-slate-gray/35 px-3 py-1.5 font-display text-[11px] uppercase tracking-wider text-deep transition-colors hover:border-gold hover:text-gold"
+              >
+                Archivos{node.mediaCount > 0 ? ` (${node.mediaCount})` : ""}
+              </Link>
 
               <button
                 type="button"

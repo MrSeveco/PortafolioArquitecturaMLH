@@ -1,6 +1,4 @@
-import Image from "next/image";
-import Link from "next/link";
-import { logoutAction } from "@/features/auth/actions";
+import { AdminHeader } from "@/features/auth/AdminHeader";
 import { requireAdmin } from "@/features/auth/server";
 import { AdminTreeManager } from "@/features/nodes/components/AdminTreeManager";
 import { getAdminNodesData } from "@/features/nodes/queries";
@@ -13,43 +11,7 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-slate-gray/20 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Image
-              src="/brand/Logo.png"
-              alt="Logotipo MLH"
-              width={431}
-              height={503}
-              className="h-10 w-auto"
-              priority
-            />
-            <div>
-              <p className="font-display text-xs uppercase tracking-[0.25em] text-gold">
-                Administración
-              </p>
-              <p className="text-xs text-slate-blue">{user.email}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4 text-xs uppercase tracking-widest">
-            <Link
-              href="/"
-              className="text-slate-blue transition-colors hover:text-gold"
-            >
-              Ver sitio
-            </Link>
-            <form action={logoutAction}>
-              <button
-                type="submit"
-                className="border border-slate-gray/40 px-4 py-2 font-display text-deep transition-colors hover:border-gold hover:text-gold"
-              >
-                Cerrar sesión
-              </button>
-            </form>
-          </div>
-        </div>
-      </header>
+      <AdminHeader email={user.email} />
 
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         <div className="mb-8">
@@ -61,8 +23,8 @@ export default async function AdminDashboardPage() {
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-blue">
             Crea subcategorías y proyectos (hasta 4 niveles), ordénalos, edita
-            su ficha técnica y controla su publicación. La carga de imágenes y
-            PDFs se habilitará en el siguiente paso.
+            su ficha técnica, gestiona sus archivos privados y controla su
+            publicación.
           </p>
         </div>
 

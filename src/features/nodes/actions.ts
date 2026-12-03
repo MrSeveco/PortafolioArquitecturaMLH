@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/features/auth/server";
+import { removeMediaObjects } from "@/features/media/storage";
 import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
 import {
   createNodeSchema,
@@ -323,6 +324,42 @@ export async function deleteNodeAction(id: string): Promise<ActionResult> {
     return { ok: false, error: "Las secciones raíz no se pueden eliminar." };
   }
 
+  // Recolectar los archivos de todo el subárbol antes del CASCADE en BD.
+  const { data: allNodeRows } = await supabase
+    .from("nodes")
+    .select("id, parent_id");
+
+  const childrenMap = new Map<string, string[]>();
+  for (const row of (allNodeRows ?? []) as { id: string; parent_id: string | null }[]) {
+    if (!row.parent_id) continue;
+    const list = childrenMap.get(row.parent_id);
+    if (list) list.push(row.id);
+    else childrenMap.set(row.parent_id, [row.id]);
+  }
+
+  const targetIds: string[] = [];
+  const queue = [parsed.data.id];
+  const visited = new Set<string>();
+  while (queue.length > 0) {
+    const nextId = queue.shift()!;
+    if (visited.has(nextId)) continue;
+    visited.add(nextId);
+    targetIds.push(nextId);
+    for (const childId of childrenMap.get(nextId) ?? []) {
+      queue.push(childId);
+    }
+  }
+
+  const { data: mediaRows } = await supabase
+    .from("node_media")
+    .select("storage_path, cover_path")
+    .in("node_id", targetIds);
+
+  const pathsToRemove = ((mediaRows ?? []) as {
+    storage_path: string;
+    cover_path: string | null;
+  }[]).flatMap((m) => [m.storage_path, m.cover_path]);
+
   const { error } = await supabase
     .from("nodes")
     .delete()
@@ -331,6 +368,8 @@ export async function deleteNodeAction(id: string): Promise<ActionResult> {
   if (error) {
     return { ok: false, error: formatDbError(error) };
   }
+
+  await removeMediaObjects(supabase, pathsToRemove);
 
   revalidatePath("/admin");
   return { ok: true, error: null };

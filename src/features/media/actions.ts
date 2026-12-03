@@ -1,0 +1,256 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/features/auth/server";
+import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
+import {
+  deleteMediaSchema,
+  registerMediaSchema,
+  reorderMediaSchema,
+  setNodeCoverSchema,
+  updateMediaMetaSchema,
+} from "./schemas";
+import { removeMediaObjects } from "./storage";
+
+export type MediaActionResult = {
+  ok: boolean;
+  error: string | null;
+};
+
+export type RegisterMediaInput = {
+  nodeId: string;
+  kind: "image" | "pdf";
+  storagePath: string;
+  coverPath?: string | null;
+  title?: string;
+  alt?: string;
+};
+
+export async function registerMediaAction(
+  input: RegisterMediaInput,
+): Promise<MediaActionResult> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: "Supabase no está configurado." };
+  }
+
+  const parsed = registerMediaSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Datos de archivo inválidos.",
+    };
+  }
+
+  const { nodeId, kind, storagePath, coverPath, title, alt } = parsed.data;
+
+  const { data: lastRows } = await supabase
+    .from("node_media")
+    .select("sort_order")
+    .eq("node_id", nodeId)
+    .order("sort_order", { ascending: false })
+    .limit(1);
+
+  const last = (lastRows ?? [])[0] as { sort_order: number } | undefined;
+  const nextSortOrder = last ? last.sort_order + 1 : 0;
+
+  const { error } = await supabase.from("node_media").insert({
+    node_id: nodeId,
+    kind,
+    storage_path: storagePath,
+    cover_path: coverPath ?? null,
+    title: title || null,
+    alt: alt || null,
+    sort_order: nextSortOrder,
+  });
+
+  if (error) {
+    // Compensación anti-huérfanos: si falla el registro en BD, borra lo recién subido.
+    await removeMediaObjects(supabase, [storagePath, coverPath]);
+    return {
+      ok: false,
+      error: "No se pudo registrar el archivo en la base de datos.",
+    };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/nodes/${nodeId}`);
+  return { ok: true, error: null };
+}
+
+export async function updateMediaMetaAction(input: {
+  id: string;
+  title?: string;
+  alt?: string;
+}): Promise<MediaActionResult> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: "Supabase no está configurado." };
+  }
+
+  const parsed = updateMediaMetaSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Datos inválidos.",
+    };
+  }
+
+  const { data, error } = await supabase
+    .from("node_media")
+    .update({
+      title: parsed.data.title || null,
+      alt: parsed.data.alt || null,
+    })
+    .eq("id", parsed.data.id)
+    .select("node_id")
+    .maybeSingle();
+
+  if (error || !data) {
+    return { ok: false, error: "No se pudo actualizar los datos del archivo." };
+  }
+
+  revalidatePath(`/admin/nodes/${data.node_id}`);
+  return { ok: true, error: null };
+}
+
+export async function reorderMediaAction(
+  id: string,
+  direction: "up" | "down",
+): Promise<MediaActionResult> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: "Supabase no está configurado." };
+  }
+
+  const parsed = reorderMediaSchema.safeParse({ id, direction });
+  if (!parsed.success) {
+    return { ok: false, error: "Parámetros inválidos." };
+  }
+
+  const { data: current } = await supabase
+    .from("node_media")
+    .select("id, node_id")
+    .eq("id", parsed.data.id)
+    .maybeSingle();
+
+  if (!current) {
+    return { ok: false, error: "El archivo no existe." };
+  }
+
+  const { data: siblings, error: listError } = await supabase
+    .from("node_media")
+    .select("id, sort_order")
+    .eq("node_id", current.node_id)
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+
+  if (listError || !siblings) {
+    return { ok: false, error: "No se pudo consultar el orden actual." };
+  }
+
+  const rows = siblings as { id: string; sort_order: number }[];
+  const idx = rows.findIndex((r) => r.id === parsed.data.id);
+  if (idx === -1) {
+    return { ok: false, error: "Archivo no encontrado." };
+  }
+
+  const targetIdx = parsed.data.direction === "up" ? idx - 1 : idx + 1;
+  if (targetIdx < 0 || targetIdx >= rows.length) {
+    return { ok: true, error: null };
+  }
+
+  const reordered = [...rows];
+  const moved = reordered[idx]!;
+  const swapped = reordered[targetIdx]!;
+  reordered[idx] = swapped;
+  reordered[targetIdx] = moved;
+
+  const updates = reordered
+    .map((row, newOrder) => ({ id: row.id, oldOrder: row.sort_order, newOrder }))
+    .filter((item) => item.oldOrder !== item.newOrder);
+
+  for (const item of updates) {
+    const { error } = await supabase
+      .from("node_media")
+      .update({ sort_order: item.newOrder })
+      .eq("id", item.id);
+
+    if (error) {
+      return { ok: false, error: "No se pudo actualizar el orden." };
+    }
+  }
+
+  revalidatePath(`/admin/nodes/${current.node_id}`);
+  return { ok: true, error: null };
+}
+
+export async function setNodeCoverAction(
+  nodeId: string,
+  mediaId: string | null,
+): Promise<MediaActionResult> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: "Supabase no está configurado." };
+  }
+
+  const parsed = setNodeCoverSchema.safeParse({ nodeId, mediaId });
+  if (!parsed.success) {
+    return { ok: false, error: "Parámetros inválidos." };
+  }
+
+  const { error } = await supabase
+    .from("nodes")
+    .update({ cover_media_id: parsed.data.mediaId })
+    .eq("id", parsed.data.nodeId);
+
+  if (error) {
+    return { ok: false, error: "No se pudo actualizar la portada." };
+  }
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/nodes/${parsed.data.nodeId}`);
+  return { ok: true, error: null };
+}
+
+export async function deleteMediaAction(id: string): Promise<MediaActionResult> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: "Supabase no está configurado." };
+  }
+
+  const parsed = deleteMediaSchema.safeParse({ id });
+  if (!parsed.success) {
+    return { ok: false, error: "Identificador inválido." };
+  }
+
+  const { data: row } = await supabase
+    .from("node_media")
+    .select("id, node_id, storage_path, cover_path")
+    .eq("id", parsed.data.id)
+    .maybeSingle();
+
+  if (!row) {
+    return { ok: false, error: "El archivo no existe." };
+  }
+
+  const { error } = await supabase
+    .from("node_media")
+    .delete()
+    .eq("id", parsed.data.id);
+
+  if (error) {
+    return { ok: false, error: "No se pudo eliminar el archivo." };
+  }
+
+  await removeMediaObjects(supabase, [row.storage_path, row.cover_path]);
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/nodes/${row.node_id}`);
+  return { ok: true, error: null };
+}
