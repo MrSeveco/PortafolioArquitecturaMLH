@@ -488,7 +488,7 @@ export function NodeMediaManager({
         </div>
 
         {tab === "images" ? (
-          <form onSubmit={handleImagesSubmit} className="space-y-4">
+          <form key="images-form" onSubmit={handleImagesSubmit} className="space-y-4">
             <div>
               <label
                 htmlFor="upload-images"
@@ -544,7 +544,7 @@ export function NodeMediaManager({
             </button>
           </form>
         ) : (
-          <form onSubmit={handlePdfSubmit} className="space-y-4">
+          <form key="pdf-form" onSubmit={handlePdfSubmit} className="space-y-4">
             <div>
               <label
                 htmlFor="pdf-title"

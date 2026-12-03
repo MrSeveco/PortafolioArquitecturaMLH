@@ -20,6 +20,7 @@ export type ContentNode = {
   path: string[];
   children: ContentNode[];
   media: MediaItem[];
+  coverMediaId?: string | null;
   /** Ficha técnica opcional (clave → valor). */
   techSheet?: Record<string, string>;
   /** Proporción de la cuadrícula de imágenes. */

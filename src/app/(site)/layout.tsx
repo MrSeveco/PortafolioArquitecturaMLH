@@ -2,8 +2,13 @@ import { Header } from "@/components/Header";
 import { SiteFooter } from "@/components/SiteFooter";
 import { getRoots } from "@/features/content/queries";
 
-export default function SiteLayout({ children }: { children: React.ReactNode }) {
-  const navItems = getRoots().map((n) => ({ href: `/${n.slug}`, label: n.title }));
+export default async function SiteLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const roots = await getRoots();
+  const navItems = roots.map((n) => ({ href: `/${n.slug}`, label: n.title }));
 
   return (
     <div className="flex min-h-screen flex-col">

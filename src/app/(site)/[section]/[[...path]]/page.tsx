@@ -5,17 +5,33 @@ import { notFound } from "next/navigation";
 import { SectionDocuments } from "@/components/SectionDocuments";
 import { SectionGallery } from "@/components/SectionGallery";
 import { listAllPaths, resolveNode } from "@/features/content/queries";
+import type { ContentNode, MediaItem } from "@/types/content";
 
 type Params = { section: string; path?: string[] };
 
-export const dynamicParams = false;
+export const dynamicParams = true;
+export const revalidate = 300;
 
-export function generateStaticParams(): Params[] {
-  return listAllPaths().map(([section, ...path]) => ({ section: section as string, path }));
+export async function generateStaticParams(): Promise<Params[]> {
+  const paths = await listAllPaths();
+  return paths.map(([section, ...path]) => ({
+    section: section as string,
+    path,
+  }));
 }
 
 function segmentsOf({ section, path }: Params): string[] {
   return [section, ...(path ?? [])];
+}
+
+function findNodeCover(node: ContentNode): MediaItem | undefined {
+  return (
+    (node.coverMediaId
+      ? node.media.find((m) => m.id === node.coverMediaId)
+      : undefined) ??
+    node.media.find((m) => m.kind === "image") ??
+    node.media[0]
+  );
 }
 
 export async function generateMetadata({
@@ -23,17 +39,34 @@ export async function generateMetadata({
 }: {
   params: Promise<Params>;
 }): Promise<Metadata> {
-  const resolved = resolveNode(segmentsOf(await params));
+  const resolved = await resolveNode(segmentsOf(await params));
   if (!resolved) return {};
   const { node } = resolved;
+  const title = `${node.title} — Mateo Londoño Herrera`;
+  const description =
+    node.description ??
+    `${node.title} · Portafolio de arquitectura de Mateo Londoño Herrera.`;
+  const cover = findNodeCover(node);
+
   return {
-    title: `${node.title} — Mateo Londoño Herrera`,
-    description: node.description ?? `${node.title} · Portafolio de arquitectura de Mateo Londoño Herrera.`,
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: "website",
+      locale: "es_CO",
+      ...(cover ? { images: [{ url: cover.imageSrc, alt: cover.alt }] } : {}),
+    },
   };
 }
 
-export default async function NodePage({ params }: { params: Promise<Params> }) {
-  const resolved = resolveNode(segmentsOf(await params));
+export default async function NodePage({
+  params,
+}: {
+  params: Promise<Params>;
+}) {
+  const resolved = await resolveNode(segmentsOf(await params));
   if (!resolved) notFound();
   const { node, trail } = resolved;
 
@@ -44,18 +77,30 @@ export default async function NodePage({ params }: { params: Promise<Params> }) 
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 md:py-20">
-      <nav aria-label="Ruta de navegación" className="mb-8 text-xs uppercase tracking-widest text-slate-blue sm:text-sm">
+      <nav
+        aria-label="Ruta de navegación"
+        className="mb-8 text-xs uppercase tracking-widest text-slate-blue sm:text-sm"
+      >
         <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <li>
-            <Link href="/" className="transition-colors hover:text-gold">Inicio</Link>
+            <Link href="/" className="transition-colors hover:text-gold">
+              Inicio
+            </Link>
           </li>
           {trail.map((n, i) => (
             <li key={n.id} className="flex items-center gap-2">
-              <span aria-hidden className="text-slate-gray">›</span>
+              <span aria-hidden className="text-slate-gray">
+                ›
+              </span>
               {i === trail.length - 1 ? (
-                <span aria-current="page" className="text-deep">{n.title}</span>
+                <span aria-current="page" className="text-deep">
+                  {n.title}
+                </span>
               ) : (
-                <Link href={`/${n.path.join("/")}`} className="transition-colors hover:text-gold">
+                <Link
+                  href={`/${n.path.join("/")}`}
+                  className="transition-colors hover:text-gold"
+                >
                   {n.title}
                 </Link>
               )}
@@ -70,13 +115,17 @@ export default async function NodePage({ params }: { params: Promise<Params> }) 
         </h1>
         <span aria-hidden className="mt-5 block h-px w-16 bg-gold" />
         {node.description && (
-          <p className="mt-5 max-w-2xl text-base text-slate-blue sm:text-lg">{node.description}</p>
+          <p className="mt-5 max-w-2xl text-base text-slate-blue sm:text-lg">
+            {node.description}
+          </p>
         )}
         {techEntries.length > 0 && (
           <dl className="mt-6 grid max-w-2xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             {techEntries.map(([key, value]) => (
               <div key={key} className="contents">
-                <dt className="font-display uppercase tracking-widest text-gold">{key}</dt>
+                <dt className="font-display uppercase tracking-widest text-gold">
+                  {key}
+                </dt>
                 <dd className="text-deep">{value}</dd>
               </div>
             ))}
@@ -87,7 +136,7 @@ export default async function NodePage({ params }: { params: Promise<Params> }) 
       {node.children.length > 0 && (
         <ul className="mb-12 grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
           {node.children.map((child) => {
-            const cover = child.media.find((m) => m.kind === "image") ?? child.media[0];
+            const cover = findNodeCover(child);
             return (
               <li key={child.id}>
                 <Link
@@ -100,6 +149,7 @@ export default async function NodePage({ params }: { params: Promise<Params> }) 
                         src={cover.imageSrc}
                         alt={cover.alt}
                         fill
+                        unoptimized={cover.imageSrc.startsWith("/media/")}
                         sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                         className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                       />
@@ -121,13 +171,19 @@ export default async function NodePage({ params }: { params: Promise<Params> }) 
         </div>
       )}
       {images.length > 0 && (
-        <SectionGallery items={images} label={node.title} aspect={node.aspect} />
+        <SectionGallery
+          items={images}
+          label={node.title}
+          aspect={node.aspect}
+        />
       )}
 
       {isEmpty && (
         <div className="border border-dashed border-slate-gray/60 px-6 py-16 text-center sm:px-8 sm:py-20">
           <span aria-hidden className="mx-auto mb-6 block h-px w-12 bg-gold" />
-          <p className="text-xl tracking-wide text-deep sm:text-2xl">Próximamente</p>
+          <p className="text-xl tracking-wide text-deep sm:text-2xl">
+            Próximamente
+          </p>
           <p className="mx-auto mt-3 max-w-md text-sm text-slate-blue sm:text-base">
             Contenido en preparación.
           </p>

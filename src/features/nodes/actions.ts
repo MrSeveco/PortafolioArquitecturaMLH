@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/features/auth/server";
+import { revalidatePublicSite } from "@/features/content/revalidate";
 import { removeMediaObjects } from "@/features/media/storage";
 import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
 import {
@@ -93,6 +94,7 @@ export async function createNodeAction(
   }
 
   revalidatePath("/admin");
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -192,6 +194,7 @@ export async function updateNodeAction(
   }
 
   revalidatePath("/admin");
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -267,6 +270,7 @@ export async function reorderNodeAction(
   }
 
   revalidatePath("/admin");
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -295,6 +299,7 @@ export async function setNodeStatusAction(
   }
 
   revalidatePath("/admin");
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -372,5 +377,6 @@ export async function deleteNodeAction(id: string): Promise<ActionResult> {
   await removeMediaObjects(supabase, pathsToRemove);
 
   revalidatePath("/admin");
+  revalidatePublicSite();
   return { ok: true, error: null };
 }

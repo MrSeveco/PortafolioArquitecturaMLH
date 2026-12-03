@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { getRoots } from "@/features/content/queries";
 
-export default function Home() {
-  const roots = getRoots();
+export const revalidate = 300;
+
+export default async function Home() {
+  const roots = await getRoots();
 
   return (
     <>

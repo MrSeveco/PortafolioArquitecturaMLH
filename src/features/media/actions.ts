@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/features/auth/server";
+import { revalidatePublicSite } from "@/features/content/revalidate";
 import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
 import {
   deleteMediaSchema,
@@ -76,6 +77,7 @@ export async function registerMediaAction(
 
   revalidatePath("/admin");
   revalidatePath(`/admin/nodes/${nodeId}`);
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -113,6 +115,7 @@ export async function updateMediaMetaAction(input: {
   }
 
   revalidatePath(`/admin/nodes/${data.node_id}`);
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -185,6 +188,7 @@ export async function reorderMediaAction(
   }
 
   revalidatePath(`/admin/nodes/${current.node_id}`);
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -214,6 +218,7 @@ export async function setNodeCoverAction(
 
   revalidatePath("/admin");
   revalidatePath(`/admin/nodes/${parsed.data.nodeId}`);
+  revalidatePublicSite();
   return { ok: true, error: null };
 }
 
@@ -252,5 +257,6 @@ export async function deleteMediaAction(id: string): Promise<MediaActionResult> 
 
   revalidatePath("/admin");
   revalidatePath(`/admin/nodes/${row.node_id}`);
+  revalidatePublicSite();
   return { ok: true, error: null };
 }

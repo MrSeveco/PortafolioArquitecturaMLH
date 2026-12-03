@@ -1,15 +1,15 @@
 import type { ContentNode } from "@/types/content";
 import { loadRoots } from "./source";
 
-export function getRoots(): ContentNode[] {
+export async function getRoots(): Promise<ContentNode[]> {
   return loadRoots();
 }
 
 /** Resuelve una ruta (sección + subsegmentos) y devuelve el nodo y su rastro de ancestros. */
-export function resolveNode(
+export async function resolveNode(
   segments: string[],
-): { node: ContentNode; trail: ContentNode[] } | null {
-  let level = getRoots();
+): Promise<{ node: ContentNode; trail: ContentNode[] } | null> {
+  let level = await getRoots();
   const trail: ContentNode[] = [];
   for (const segment of segments) {
     const next = level.find((n) => n.slug === segment);
@@ -21,8 +21,8 @@ export function resolveNode(
   return node ? { node, trail } : null;
 }
 
-/** Todas las rutas existentes (para generación estática). */
-export function listAllPaths(): string[][] {
+/** Todas las rutas publicadas existentes (para generación estática y sitemap). */
+export async function listAllPaths(): Promise<string[][]> {
   const out: string[][] = [];
   const walk = (nodes: ContentNode[]) => {
     for (const n of nodes) {
@@ -30,6 +30,6 @@ export function listAllPaths(): string[][] {
       walk(n.children);
     }
   };
-  walk(getRoots());
+  walk(await getRoots());
   return out;
 }
