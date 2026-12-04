@@ -43,27 +43,37 @@ export function Header({ items }: { items: NavItem[] }) {
         </Link>
 
         {/* Navegación escritorio */}
-        <nav aria-label="Principal" className="hidden md:block">
-          <ul className="flex items-center gap-6 font-display text-sm uppercase tracking-widest text-slate-blue lg:gap-8">
-            {items.map((item) => {
-              const isActive =
-                pathname === item.href || pathname.startsWith(`${item.href}/`);
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={isActive ? "page" : undefined}
-                    className={`block py-2 transition-colors hover:text-gold ${
-                      isActive ? "text-gold" : ""
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        <div className="hidden md:flex md:items-center md:gap-6 lg:gap-8">
+          <nav aria-label="Principal">
+            <ul className="flex items-center gap-6 font-display text-sm uppercase tracking-widest text-slate-blue lg:gap-8">
+              {items.map((item) => {
+                const isActive =
+                  pathname === item.href || pathname.startsWith(`${item.href}/`);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`block py-2 transition-colors hover:text-gold ${
+                        isActive ? "text-gold" : ""
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <Link
+            href="/admin"
+            prefetch={false}
+            className="shrink-0 border border-slate-gray/35 px-3.5 py-1.5 font-display text-xs uppercase tracking-widest text-deep transition-colors hover:border-gold hover:text-gold"
+          >
+            Admin
+          </Link>
+        </div>
 
         {/* Botón menú móvil */}
         <button
@@ -112,7 +122,7 @@ export function Header({ items }: { items: NavItem[] }) {
               const isActive =
                 pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
-                <li key={item.href} className="border-b border-slate-gray/10 last:border-b-0">
+                <li key={item.href} className="border-b border-slate-gray/10">
                   <Link
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
@@ -126,6 +136,16 @@ export function Header({ items }: { items: NavItem[] }) {
                 </li>
               );
             })}
+            <li className="pt-3">
+              <Link
+                href="/admin"
+                prefetch={false}
+                onClick={() => setOpen(false)}
+                className="inline-block border border-slate-gray/35 px-4 py-2 font-display text-xs uppercase tracking-widest text-deep transition-colors hover:border-gold hover:text-gold"
+              >
+                Admin
+              </Link>
+            </li>
           </ul>
         </nav>
       )}

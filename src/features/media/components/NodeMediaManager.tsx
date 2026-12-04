@@ -17,6 +17,7 @@ import {
   validateImageFile,
   validatePdfFile,
 } from "../image-optimizer";
+import { renderPdfFirstPageToFile } from "../pdf-cover";
 import type { AdminMediaItem, DbMedia } from "../types";
 import { mediaVersionToken } from "../version";
 import {
@@ -297,6 +298,9 @@ export function NodeMediaManager({
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
   const [coverEdited, setCoverEdited] = useState(false);
+  const [coverSource, setCoverSource] = useState<"none" | "manual" | "auto">("none");
+  const [generatingCover, setGeneratingCover] = useState(false);
+  const pdfRenderTokenRef = useRef(0);
 
   const [uploading, setUploading] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
@@ -463,6 +467,37 @@ export function NodeMediaManager({
     router.refresh();
   };
 
+  const generateAutoCover = async (file: File) => {
+    const token = ++pdfRenderTokenRef.current;
+    const pdfErr = validatePdfFile(file);
+    if (pdfErr) {
+      setErrors([pdfErr]);
+      return;
+    }
+
+    setGeneratingCover(true);
+    setErrors([]);
+    try {
+      const generated = await renderPdfFirstPageToFile(file);
+      if (pdfRenderTokenRef.current !== token) return;
+      setCoverFile(generated);
+      setCoverSource("auto");
+      setCoverEdited(true);
+    } catch {
+      if (pdfRenderTokenRef.current !== token) return;
+      setCoverFile(null);
+      setCoverSource("none");
+      setCoverEdited(false);
+      setErrors([
+        "No se pudo generar la portada automática desde este PDF. Adjunta una imagen de portada manualmente.",
+      ]);
+    } finally {
+      if (pdfRenderTokenRef.current === token) {
+        setGeneratingCover(false);
+      }
+    }
+  };
+
   const handlePdfSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors([]);
@@ -476,32 +511,47 @@ export function NodeMediaManager({
       setErrors(["Selecciona un archivo PDF."]);
       return;
     }
-    if (!coverFile) {
-      setErrors(["Selecciona la imagen de portada del PDF."]);
-      return;
-    }
 
     const pdfErr = validatePdfFile(pdfFile);
-    const coverErr = validateImageFile(coverFile);
+    const coverErr = coverFile ? validateImageFile(coverFile) : null;
     if (pdfErr || coverErr) {
       setErrors([pdfErr, coverErr].filter((m): m is string => Boolean(m)));
       return;
     }
 
     setUploading(true);
-    setProgressText("Optimizando portada y subiendo PDF...");
+    setProgressText(
+      coverFile
+        ? "Optimizando portada y subiendo PDF..."
+        : "Generando portada desde la primera página y subiendo PDF...",
+    );
     try {
       const supabase = createSupabaseBrowserClient();
+      let activeCover = coverFile;
+      let isAlreadyOptimized = coverEdited;
+
+      if (!activeCover) {
+        try {
+          activeCover = await renderPdfFirstPageToFile(pdfFile);
+          isAlreadyOptimized = true;
+        } catch {
+          setErrors([
+            "No se pudo generar la portada automática desde este PDF. Adjunta una imagen de portada manualmente.",
+          ]);
+          return;
+        }
+      }
+
       let coverBlob: Blob;
       let coverExt: string;
       let coverType: string;
 
-      if (coverEdited) {
-        coverBlob = coverFile;
-        coverExt = coverFile.type === "image/jpeg" ? "jpg" : "webp";
-        coverType = coverFile.type || "image/webp";
+      if (isAlreadyOptimized) {
+        coverBlob = activeCover;
+        coverExt = activeCover.type === "image/jpeg" ? "jpg" : "webp";
+        coverType = activeCover.type || "image/webp";
       } else {
-        const coverOpt = await optimizeImageToWebP(coverFile);
+        const coverOpt = await optimizeImageToWebP(activeCover);
         coverBlob = coverOpt.blob;
         coverExt = coverOpt.ext;
         coverType = coverOpt.contentType;
@@ -549,10 +599,12 @@ export function NodeMediaManager({
         return;
       }
 
+      pdfRenderTokenRef.current++;
       setPdfTitle("");
       setPdfFile(null);
       setCoverFile(null);
       setCoverEdited(false);
+      setCoverSource("none");
       if (pdfInputRef.current) pdfInputRef.current.value = "";
       if (coverInputRef.current) coverInputRef.current.value = "";
       router.refresh();
@@ -835,7 +887,23 @@ export function NodeMediaManager({
                   accept="application/pdf"
                   required
                   disabled={uploading}
-                  onChange={(e) => setPdfFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] ?? null;
+                    setPdfFile(file);
+                    if (!file) {
+                      pdfRenderTokenRef.current++;
+                      setGeneratingCover(false);
+                      if (coverSource === "auto") {
+                        setCoverFile(null);
+                        setCoverSource("none");
+                        setCoverEdited(false);
+                      }
+                      return;
+                    }
+                    if (coverSource !== "manual") {
+                      void generateAutoCover(file);
+                    }
+                  }}
                   className="block w-full border border-slate-gray/35 bg-paper px-3 py-2 text-xs text-carbon file:mr-3 file:border-0 file:bg-deep file:px-3 file:py-1.5 file:font-display file:text-xs file:uppercase file:tracking-wider file:text-white"
                 />
               </div>
@@ -845,26 +913,48 @@ export function NodeMediaManager({
                   htmlFor="pdf-cover"
                   className="mb-1.5 block font-display text-xs uppercase tracking-widest text-slate-blue"
                 >
-                  Imagen de portada (obligatoria)
+                  Imagen de portada (opcional)
                 </label>
                 <input
                   ref={coverInputRef}
                   id="pdf-cover"
                   type="file"
                   accept="image/jpeg,image/png,image/webp,image/avif"
-                  required
                   disabled={uploading}
                   onChange={(e) => {
-                    setCoverFile(e.target.files?.[0] ?? null);
-                    setCoverEdited(false);
+                    const file = e.target.files?.[0] ?? null;
+                    if (file) {
+                      pdfRenderTokenRef.current++;
+                      setGeneratingCover(false);
+                      setCoverFile(file);
+                      setCoverSource("manual");
+                      setCoverEdited(false);
+                    } else {
+                      setCoverFile(null);
+                      setCoverSource("none");
+                      setCoverEdited(false);
+                      if (pdfFile) {
+                        void generateAutoCover(pdfFile);
+                      }
+                    }
                   }}
                   className="block w-full border border-slate-gray/35 bg-paper px-3 py-2 text-xs text-carbon file:mr-3 file:border-0 file:bg-deep file:px-3 file:py-1.5 file:font-display file:text-xs file:uppercase file:tracking-wider file:text-white"
                 />
+                <p className="mt-1 text-xs text-slate-gray">
+                  Si la dejas vacía, se usará automáticamente la primera página
+                  del PDF.
+                </p>
               </div>
             </div>
 
+            {generatingCover && (
+              <p role="status" className="text-xs text-slate-blue">
+                Generando vista previa de la primera página...
+              </p>
+            )}
+
             {coverFile && coverPreviewUrl && (
-              <div className="flex items-center gap-3 border border-slate-gray/25 bg-paper p-2.5">
+              <div className="flex flex-wrap items-center gap-3 border border-slate-gray/25 bg-paper p-2.5">
                 <img
                   src={coverPreviewUrl}
                   alt={coverFile.name}
@@ -872,31 +962,51 @@ export function NodeMediaManager({
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs text-deep">{coverFile.name}</p>
-                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-gray">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-gray">
                     <span>{formatSize(coverFile.size)}</span>
-                    {coverEdited && (
+                    {coverSource === "auto" && (
+                      <span className="border border-slate-gray/40 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-deep">
+                        Automática (pág. 1)
+                      </span>
+                    )}
+                    {coverSource === "manual" && coverEdited && (
                       <span className="border border-gold/60 bg-gold/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-deep">
                         Editada
                       </span>
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={uploading}
-                  onClick={() =>
-                    setEditorTarget({ mode: "pending-cover", file: coverFile })
-                  }
-                  className="border border-slate-gray/35 bg-white px-3 py-1.5 text-xs text-deep hover:border-gold disabled:opacity-50"
-                >
-                  Rotar / Recortar portada
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {coverSource === "manual" && pdfFile && (
+                    <button
+                      type="button"
+                      disabled={uploading || generatingCover}
+                      onClick={() => {
+                        if (coverInputRef.current) coverInputRef.current.value = "";
+                        void generateAutoCover(pdfFile);
+                      }}
+                      className="border border-slate-gray/35 bg-white px-2.5 py-1.5 text-xs text-slate-blue hover:border-deep hover:text-deep disabled:opacity-50"
+                    >
+                      Usar pág. 1 del PDF
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={uploading || generatingCover}
+                    onClick={() =>
+                      setEditorTarget({ mode: "pending-cover", file: coverFile })
+                    }
+                    className="border border-slate-gray/35 bg-white px-3 py-1.5 text-xs text-deep hover:border-gold disabled:opacity-50"
+                  >
+                    Rotar / Recortar portada
+                  </button>
+                </div>
               </div>
             )}
 
             <button
               type="submit"
-              disabled={uploading}
+              disabled={uploading || generatingCover}
               className="bg-deep px-6 py-2.5 font-display text-xs uppercase tracking-widest text-white transition-colors hover:bg-gold hover:text-carbon disabled:cursor-not-allowed disabled:opacity-50"
             >
               {uploading ? "Subiendo..." : "Subir PDF"}
