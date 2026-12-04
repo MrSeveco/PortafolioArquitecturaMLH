@@ -10,6 +10,25 @@ export type NavItem = {
   label: string;
 };
 
+function UserIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="8" r="4" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </svg>
+  );
+}
+
 export function Header({ items }: { items: NavItem[] }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
@@ -69,45 +88,60 @@ export function Header({ items }: { items: NavItem[] }) {
           <Link
             href="/admin"
             prefetch={false}
-            className="shrink-0 border border-slate-gray/35 px-3.5 py-1.5 font-display text-xs uppercase tracking-widest text-deep transition-colors hover:border-gold hover:text-gold"
+            aria-label="Acceso privado"
+            title="Acceso"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center text-slate-blue/70 transition-colors hover:text-gold"
           >
-            Admin
+            <UserIcon />
           </Link>
         </div>
 
-        {/* Botón menú móvil */}
-        <button
-          type="button"
-          aria-label={open ? "Cerrar menú de navegación" : "Abrir menú de navegación"}
-          aria-expanded={open}
-          aria-controls="mobile-nav"
-          onClick={() => setOpen((prev) => !prev)}
-          className="inline-flex h-10 w-10 items-center justify-center text-deep transition-colors hover:text-gold md:hidden"
-        >
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            aria-hidden="true"
+        {/* Acciones móvil */}
+        <div className="flex items-center gap-1 md:hidden">
+          <Link
+            href="/admin"
+            prefetch={false}
+            aria-label="Acceso privado"
+            title="Acceso"
+            onClick={() => setOpen(false)}
+            className="inline-flex h-10 w-10 items-center justify-center text-slate-blue/70 transition-colors hover:text-gold"
           >
-            {open ? (
-              <>
-                <line x1="6" y1="6" x2="18" y2="18" />
-                <line x1="18" y1="6" x2="6" y2="18" />
-              </>
-            ) : (
-              <>
-                <line x1="4" y1="7" x2="20" y2="7" />
-                <line x1="4" y1="12" x2="20" y2="12" />
-                <line x1="4" y1="17" x2="20" y2="17" />
-              </>
-            )}
-          </svg>
-        </button>
+            <UserIcon />
+          </Link>
+
+          <button
+            type="button"
+            aria-label={open ? "Cerrar menú de navegación" : "Abrir menú de navegación"}
+            aria-expanded={open}
+            aria-controls="mobile-nav"
+            onClick={() => setOpen((prev) => !prev)}
+            className="inline-flex h-10 w-10 items-center justify-center text-deep transition-colors hover:text-gold"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              {open ? (
+                <>
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                </>
+              ) : (
+                <>
+                  <line x1="4" y1="7" x2="20" y2="7" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <line x1="4" y1="17" x2="20" y2="17" />
+                </>
+              )}
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Menú desplegable móvil */}
@@ -122,7 +156,7 @@ export function Header({ items }: { items: NavItem[] }) {
               const isActive =
                 pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
-                <li key={item.href} className="border-b border-slate-gray/10">
+                <li key={item.href} className="border-b border-slate-gray/10 last:border-b-0">
                   <Link
                     href={item.href}
                     aria-current={isActive ? "page" : undefined}
@@ -136,16 +170,6 @@ export function Header({ items }: { items: NavItem[] }) {
                 </li>
               );
             })}
-            <li className="pt-3">
-              <Link
-                href="/admin"
-                prefetch={false}
-                onClick={() => setOpen(false)}
-                className="inline-block border border-slate-gray/35 px-4 py-2 font-display text-xs uppercase tracking-widest text-deep transition-colors hover:border-gold hover:text-gold"
-              >
-                Admin
-              </Link>
-            </li>
           </ul>
         </nav>
       )}
