@@ -11,3 +11,7 @@ export type DbMedia = {
   sort_order: number;
   created_at: string;
 };
+
+export type AdminMediaItem = DbMedia & {
+  previewUrl: string;
+};

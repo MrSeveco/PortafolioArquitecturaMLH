@@ -19,7 +19,7 @@ function notFoundResponse() {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; variant: string }> },
 ) {
   const parsed = mediaRouteParamsSchema.safeParse(await context.params);
@@ -36,6 +36,7 @@ export async function GET(
   }
 
   const { id, variant } = parsed.data;
+  const proxyMode = new URL(request.url).searchParams.get("proxy") === "1";
 
   // RLS impide que visitantes lean medios de nodos no publicados.
   const { data: row, error } = await supabase
@@ -53,14 +54,22 @@ export async function GET(
     return notFoundResponse();
   }
 
-  const [{ data: visibleData }, { data: signed, error: signError }] =
-    await Promise.all([
-      supabase.rpc("is_node_visible", { target: row.node_id }),
-      supabase.storage.from("media").createSignedUrl(objectPath, 60),
-    ]);
+  const { data: signed, error: signError } = await supabase.storage
+    .from("media")
+    .createSignedUrl(objectPath, 60);
 
   if (signError || !signed?.signedUrl) {
     return notFoundResponse();
+  }
+
+  if (!proxyMode) {
+    return new Response(null, {
+      status: 307,
+      headers: {
+        Location: signed.signedUrl,
+        "Cache-Control": "private, no-store, max-age=0",
+      },
+    });
   }
 
   const upstream = await fetch(signed.signedUrl);
@@ -74,26 +83,14 @@ export async function GET(
       ? rawType
       : "application/octet-stream";
 
-  const isPublic = visibleData === true;
-  const headers = new Headers({
-    "Content-Type": contentType,
-    "Content-Disposition": "inline",
-    "X-Content-Type-Options": "nosniff",
-  });
-
-  if (isPublic) {
-    headers.set(
-      "Cache-Control",
-      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400",
-    );
-    headers.set("Vary", "Accept");
-  } else {
-    headers.set("Cache-Control", "private, no-store, max-age=0");
-    headers.set("Vary", "Cookie");
-  }
-
   return new Response(upstream.body, {
     status: 200,
-    headers,
+    headers: {
+      "Content-Type": contentType,
+      "Content-Disposition": "inline",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store, max-age=0",
+      Vary: "Cookie",
+    },
   });
 }

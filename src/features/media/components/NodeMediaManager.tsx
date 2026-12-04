@@ -8,6 +8,7 @@ import {
   deleteMediaAction,
   registerMediaAction,
   reorderMediaAction,
+  replaceMediaFileAction,
   setNodeCoverAction,
   updateMediaMetaAction,
 } from "../actions";
@@ -16,10 +17,43 @@ import {
   validateImageFile,
   validatePdfFile,
 } from "../image-optimizer";
-import type { DbMedia } from "../types";
+import type { AdminMediaItem, DbMedia } from "../types";
+import { mediaVersionToken } from "../version";
+import {
+  ImageEditorModal,
+  type ImageEditorResult,
+} from "./ImageEditorModal";
+
+type PendingImage = {
+  key: string;
+  file: File;
+  previewUrl: string;
+  edited: boolean;
+};
+
+type EditorTarget =
+  | { mode: "pending-image"; key: string; file: File }
+  | { mode: "pending-cover"; file: File }
+  | { mode: "uploaded"; item: DbMedia; url: string };
 
 function stripExtension(name: string): string {
   return name.replace(/\.[^.]+$/, "");
+}
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function getEditProxyUrl(item: DbMedia): string {
+  const ver = mediaVersionToken(
+    item.kind === "pdf" ? item.cover_path : item.storage_path,
+  );
+  const base =
+    item.kind === "pdf" ? `/media/${item.id}/cover` : `/media/${item.id}/file`;
+  return `${base}?proxy=1&v=${ver}`;
 }
 
 function MediaCard({
@@ -30,15 +64,17 @@ function MediaCard({
   nodeId,
   disabled,
   onError,
+  onRequestEdit,
   onRequestDelete,
 }: {
-  item: DbMedia;
+  item: AdminMediaItem;
   index: number;
   total: number;
   isCover: boolean;
   nodeId: string;
   disabled: boolean;
   onError: (msg: string) => void;
+  onRequestEdit: (item: DbMedia, url: string) => void;
   onRequestDelete: (item: DbMedia) => void;
 }) {
   const router = useRouter();
@@ -53,8 +89,7 @@ function MediaCard({
   }, [item.title, item.alt]);
 
   const busy = disabled || isPending;
-  const thumbSrc =
-    item.kind === "pdf" ? `/media/${item.id}/cover` : `/media/${item.id}/file`;
+  const thumbSrc = item.previewUrl;
 
   const handleSaveMeta = (e: React.FormEvent) => {
     e.preventDefault();
@@ -197,6 +232,15 @@ function MediaCard({
           <button
             type="button"
             disabled={busy}
+            onClick={() => onRequestEdit(item, getEditProxyUrl(item))}
+            className="border border-slate-gray/35 px-2.5 py-1 text-[11px] uppercase tracking-wider text-deep transition-colors hover:border-gold hover:text-gold disabled:opacity-50"
+          >
+            {item.kind === "pdf" ? "Editar portada" : "Editar imagen"}
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
             onClick={handleCoverToggle}
             className={`border px-2.5 py-1 text-[11px] uppercase tracking-wider transition-colors disabled:opacity-50 ${
               isCover
@@ -237,7 +281,7 @@ export function NodeMediaManager({
   media,
 }: {
   node: DbNode;
-  media: DbMedia[];
+  media: AdminMediaItem[];
 }) {
   const router = useRouter();
   const dialogTitleId = useId();
@@ -246,17 +290,43 @@ export function NodeMediaManager({
   const coverInputRef = useRef<HTMLInputElement>(null);
 
   const [tab, setTab] = useState<"images" | "pdf">("images");
-  const [selectedImages, setSelectedImages] = useState<File[]>([]);
+  const [selectedImages, setSelectedImages] = useState<PendingImage[]>([]);
   const [baseAlt, setBaseAlt] = useState("");
   const [pdfTitle, setPdfTitle] = useState("");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+  const [coverEdited, setCoverEdited] = useState(false);
 
   const [uploading, setUploading] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [editorTarget, setEditorTarget] = useState<EditorTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DbMedia | null>(null);
   const [isDeleting, startDelete] = useTransition();
+
+  const pendingUrlsRef = useRef<string[]>([]);
+  useEffect(() => {
+    pendingUrlsRef.current = selectedImages.map((item) => item.previewUrl);
+  }, [selectedImages]);
+
+  useEffect(() => {
+    return () => {
+      for (const url of pendingUrlsRef.current) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!coverFile) {
+      setCoverPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(coverFile);
+    setCoverPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [coverFile]);
 
   useEffect(() => {
     if (!deleteTarget) return;
@@ -272,6 +342,31 @@ export function NodeMediaManager({
     };
   }, [deleteTarget, isDeleting]);
 
+  const handleSelectImages = (files: FileList | null) => {
+    const nextFiles = Array.from(files ?? []);
+    setSelectedImages((prev) => {
+      for (const item of prev) URL.revokeObjectURL(item.previewUrl);
+      return nextFiles.map((file) => ({
+        key: crypto.randomUUID(),
+        file,
+        previewUrl: URL.createObjectURL(file),
+        edited: false,
+      }));
+    });
+  };
+
+  const removePendingImage = (key: string) => {
+    setSelectedImages((prev) => {
+      const removed = prev.find((item) => item.key === key);
+      if (removed) URL.revokeObjectURL(removed.previewUrl);
+      const next = prev.filter((item) => item.key !== key);
+      if (next.length === 0 && imageInputRef.current) {
+        imageInputRef.current.value = "";
+      }
+      return next;
+    });
+  };
+
   const handleImagesSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors([]);
@@ -281,7 +376,7 @@ export function NodeMediaManager({
     }
 
     const validationErrors = selectedImages
-      .map(validateImageFile)
+      .map((entry) => validateImageFile(entry.file))
       .filter((msg): msg is string => Boolean(msg));
 
     if (validationErrors.length > 0) {
@@ -296,23 +391,37 @@ export function NodeMediaManager({
       const trimmedAlt = baseAlt.trim();
 
       for (let i = 0; i < selectedImages.length; i++) {
-        const file = selectedImages[i]!;
+        const entry = selectedImages[i]!;
         setProgressText(
           `Optimizando y subiendo ${i + 1} de ${selectedImages.length}...`,
         );
 
         try {
-          const optimized = await optimizeImageToWebP(file);
-          const storagePath = `nodes/${node.id}/${crypto.randomUUID()}.${optimized.ext}`;
+          let payloadBlob: Blob;
+          let ext: string;
+          let contentType: string;
+
+          if (entry.edited) {
+            payloadBlob = entry.file;
+            ext = entry.file.type === "image/jpeg" ? "jpg" : "webp";
+            contentType = entry.file.type || "image/webp";
+          } else {
+            const optimized = await optimizeImageToWebP(entry.file);
+            payloadBlob = optimized.blob;
+            ext = optimized.ext;
+            contentType = optimized.contentType;
+          }
+
+          const storagePath = `nodes/${node.id}/${crypto.randomUUID()}.${ext}`;
           const { error: uploadError } = await supabase.storage
             .from("media")
-            .upload(storagePath, optimized.blob, {
-              contentType: optimized.contentType,
+            .upload(storagePath, payloadBlob, {
+              contentType,
               upsert: false,
             });
 
           if (uploadError) {
-            uploadErrors.push(`${file.name}: ${uploadError.message}`);
+            uploadErrors.push(`${entry.file.name}: ${uploadError.message}`);
             continue;
           }
 
@@ -320,7 +429,7 @@ export function NodeMediaManager({
             ? selectedImages.length > 1
               ? `${trimmedAlt} (${i + 1})`
               : trimmedAlt
-            : stripExtension(file.name);
+            : stripExtension(entry.file.name);
 
           const reg = await registerMediaAction({
             nodeId: node.id,
@@ -330,11 +439,13 @@ export function NodeMediaManager({
           });
 
           if (!reg.ok) {
-            uploadErrors.push(`${file.name}: ${reg.error ?? "error al registrar"}`);
+            uploadErrors.push(
+              `${entry.file.name}: ${reg.error ?? "error al registrar"}`,
+            );
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Error inesperado.";
-          uploadErrors.push(`${file.name}: ${msg}`);
+          uploadErrors.push(`${entry.file.name}: ${msg}`);
         }
       }
     } finally {
@@ -342,7 +453,10 @@ export function NodeMediaManager({
       setProgressText(null);
     }
 
-    setSelectedImages([]);
+    setSelectedImages((prev) => {
+      for (const item of prev) URL.revokeObjectURL(item.previewUrl);
+      return [];
+    });
     setBaseAlt("");
     if (imageInputRef.current) imageInputRef.current.value = "";
     if (uploadErrors.length > 0) setErrors(uploadErrors);
@@ -378,9 +492,23 @@ export function NodeMediaManager({
     setProgressText("Optimizando portada y subiendo PDF...");
     try {
       const supabase = createSupabaseBrowserClient();
-      const coverOpt = await optimizeImageToWebP(coverFile);
+      let coverBlob: Blob;
+      let coverExt: string;
+      let coverType: string;
+
+      if (coverEdited) {
+        coverBlob = coverFile;
+        coverExt = coverFile.type === "image/jpeg" ? "jpg" : "webp";
+        coverType = coverFile.type || "image/webp";
+      } else {
+        const coverOpt = await optimizeImageToWebP(coverFile);
+        coverBlob = coverOpt.blob;
+        coverExt = coverOpt.ext;
+        coverType = coverOpt.contentType;
+      }
+
       const pdfPath = `nodes/${node.id}/${crypto.randomUUID()}.pdf`;
-      const coverPath = `nodes/${node.id}/covers/${crypto.randomUUID()}.${coverOpt.ext}`;
+      const coverPath = `nodes/${node.id}/covers/${crypto.randomUUID()}.${coverExt}`;
 
       const { error: pdfUploadErr } = await supabase.storage
         .from("media")
@@ -396,8 +524,8 @@ export function NodeMediaManager({
 
       const { error: coverUploadErr } = await supabase.storage
         .from("media")
-        .upload(coverPath, coverOpt.blob, {
-          contentType: coverOpt.contentType,
+        .upload(coverPath, coverBlob, {
+          contentType: coverType,
           upsert: false,
         });
 
@@ -424,6 +552,7 @@ export function NodeMediaManager({
       setPdfTitle("");
       setPdfFile(null);
       setCoverFile(null);
+      setCoverEdited(false);
       if (pdfInputRef.current) pdfInputRef.current.value = "";
       if (coverInputRef.current) coverInputRef.current.value = "";
       router.refresh();
@@ -435,6 +564,71 @@ export function NodeMediaManager({
       setUploading(false);
       setProgressText(null);
     }
+  };
+
+  const handleEditorApply = async (result: ImageEditorResult) => {
+    if (!editorTarget) return;
+
+    if (editorTarget.mode === "pending-image") {
+      const nextFile = new File([result.blob], result.fileName, {
+        type: result.contentType,
+      });
+      setSelectedImages((prev) =>
+        prev.map((entry) => {
+          if (entry.key !== editorTarget.key) return entry;
+          URL.revokeObjectURL(entry.previewUrl);
+          return {
+            ...entry,
+            file: nextFile,
+            previewUrl: URL.createObjectURL(nextFile),
+            edited: true,
+          };
+        }),
+      );
+      setEditorTarget(null);
+      return;
+    }
+
+    if (editorTarget.mode === "pending-cover") {
+      const nextFile = new File([result.blob], result.fileName, {
+        type: result.contentType,
+      });
+      setCoverFile(nextFile);
+      setCoverEdited(true);
+      setEditorTarget(null);
+      return;
+    }
+
+    const { item } = editorTarget;
+    const isPdf = item.kind === "pdf";
+    const newPath = isPdf
+      ? `nodes/${node.id}/covers/${crypto.randomUUID()}.${result.ext}`
+      : `nodes/${node.id}/${crypto.randomUUID()}.${result.ext}`;
+
+    const supabase = createSupabaseBrowserClient();
+    const { error: uploadError } = await supabase.storage
+      .from("media")
+      .upload(newPath, result.blob, {
+        contentType: result.contentType,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(`No se pudo subir la imagen editada: ${uploadError.message}`);
+    }
+
+    const replaced = await replaceMediaFileAction({
+      id: item.id,
+      target: isPdf ? "cover" : "file",
+      newPath,
+    });
+
+    if (!replaced.ok) {
+      throw new Error(replaced.error ?? "No se pudo guardar el cambio.");
+    }
+
+    setEditorTarget(null);
+    router.refresh();
   };
 
   const confirmDelete = () => {
@@ -488,7 +682,11 @@ export function NodeMediaManager({
         </div>
 
         {tab === "images" ? (
-          <form key="images-form" onSubmit={handleImagesSubmit} className="space-y-4">
+          <form
+            key="images-form"
+            onSubmit={handleImagesSubmit}
+            className="space-y-4"
+          >
             <div>
               <label
                 htmlFor="upload-images"
@@ -503,16 +701,69 @@ export function NodeMediaManager({
                 multiple
                 accept="image/jpeg,image/png,image/webp,image/avif"
                 disabled={uploading}
-                onChange={(e) =>
-                  setSelectedImages(Array.from(e.target.files ?? []))
-                }
+                onChange={(e) => handleSelectImages(e.target.files)}
                 className="block w-full border border-slate-gray/35 bg-paper px-3 py-2 text-xs text-carbon file:mr-3 file:border-0 file:bg-deep file:px-3 file:py-1.5 file:font-display file:text-xs file:uppercase file:tracking-wider file:text-white"
               />
               <p className="mt-1 text-xs text-slate-gray">
-                Se redimensionan y convierten a WebP automáticamente antes de
-                subirse al bucket privado.
+                Puedes rotar o recortar cada imagen antes de subirla. Se
+                optimizan a WebP automáticamente.
               </p>
             </div>
+
+            {selectedImages.length > 0 && (
+              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {selectedImages.map((entry) => (
+                  <li
+                    key={entry.key}
+                    className="flex items-center gap-3 border border-slate-gray/25 bg-paper p-2.5"
+                  >
+                    <img
+                      src={entry.previewUrl}
+                      alt={entry.file.name}
+                      className="h-14 w-16 shrink-0 bg-slate-gray/10 object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs text-deep">
+                        {entry.file.name}
+                      </p>
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-gray">
+                        <span>{formatSize(entry.file.size)}</span>
+                        {entry.edited && (
+                          <span className="border border-gold/60 bg-gold/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-deep">
+                            Editada
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={uploading}
+                          onClick={() =>
+                            setEditorTarget({
+                              mode: "pending-image",
+                              key: entry.key,
+                              file: entry.file,
+                            })
+                          }
+                          className="border border-slate-gray/35 bg-white px-2 py-0.5 text-[11px] text-deep hover:border-gold disabled:opacity-50"
+                        >
+                          Rotar / Recortar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={uploading}
+                          aria-label={`Quitar ${entry.file.name}`}
+                          onClick={() => removePendingImage(entry.key)}
+                          className="px-1.5 py-0.5 text-xs text-slate-blue hover:text-red-700 disabled:opacity-50"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
 
             <div>
               <label
@@ -544,7 +795,11 @@ export function NodeMediaManager({
             </button>
           </form>
         ) : (
-          <form key="pdf-form" onSubmit={handlePdfSubmit} className="space-y-4">
+          <form
+            key="pdf-form"
+            onSubmit={handlePdfSubmit}
+            className="space-y-4"
+          >
             <div>
               <label
                 htmlFor="pdf-title"
@@ -599,11 +854,45 @@ export function NodeMediaManager({
                   accept="image/jpeg,image/png,image/webp,image/avif"
                   required
                   disabled={uploading}
-                  onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    setCoverFile(e.target.files?.[0] ?? null);
+                    setCoverEdited(false);
+                  }}
                   className="block w-full border border-slate-gray/35 bg-paper px-3 py-2 text-xs text-carbon file:mr-3 file:border-0 file:bg-deep file:px-3 file:py-1.5 file:font-display file:text-xs file:uppercase file:tracking-wider file:text-white"
                 />
               </div>
             </div>
+
+            {coverFile && coverPreviewUrl && (
+              <div className="flex items-center gap-3 border border-slate-gray/25 bg-paper p-2.5">
+                <img
+                  src={coverPreviewUrl}
+                  alt={coverFile.name}
+                  className="h-14 w-16 shrink-0 bg-slate-gray/10 object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs text-deep">{coverFile.name}</p>
+                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-gray">
+                    <span>{formatSize(coverFile.size)}</span>
+                    {coverEdited && (
+                      <span className="border border-gold/60 bg-gold/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-deep">
+                        Editada
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() =>
+                    setEditorTarget({ mode: "pending-cover", file: coverFile })
+                  }
+                  className="border border-slate-gray/35 bg-white px-3 py-1.5 text-xs text-deep hover:border-gold disabled:opacity-50"
+                >
+                  Rotar / Recortar portada
+                </button>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -654,12 +943,44 @@ export function NodeMediaManager({
                 nodeId={node.id}
                 disabled={uploading}
                 onError={(msg) => setErrors([msg])}
+                onRequestEdit={(targetItem, url) =>
+                  setEditorTarget({ mode: "uploaded", item: targetItem, url })
+                }
                 onRequestDelete={setDeleteTarget}
               />
             ))}
           </ul>
         )}
       </section>
+
+      {editorTarget && (
+        <ImageEditorModal
+          source={
+            editorTarget.mode === "uploaded"
+              ? {
+                  kind: "url",
+                  url: editorTarget.url,
+                  fileName:
+                    editorTarget.item.title ||
+                    editorTarget.item.alt ||
+                    "imagen",
+                }
+              : { kind: "file", file: editorTarget.file }
+          }
+          title={
+            editorTarget.mode === "pending-cover" ||
+            (editorTarget.mode === "uploaded" &&
+              editorTarget.item.kind === "pdf")
+              ? "Editar portada"
+              : "Editar imagen"
+          }
+          confirmLabel={
+            editorTarget.mode === "uploaded" ? "Guardar cambios" : "Aplicar"
+          }
+          onCancel={() => setEditorTarget(null)}
+          onApply={handleEditorApply}
+        />
+      )}
 
       {deleteTarget && (
         <div

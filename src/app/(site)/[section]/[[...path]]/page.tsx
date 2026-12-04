@@ -5,7 +5,8 @@ import { notFound } from "next/navigation";
 import { SectionDocuments } from "@/components/SectionDocuments";
 import { SectionGallery } from "@/components/SectionGallery";
 import { listAllPaths, resolveNode } from "@/features/content/queries";
-import type { ContentNode, MediaItem } from "@/types/content";
+import { findNodeCover } from "@/features/content/source";
+import type { ContentNode } from "@/types/content";
 
 type Params = { section: string; path?: string[] };
 
@@ -13,6 +14,9 @@ export const dynamicParams = true;
 export const revalidate = 300;
 
 export async function generateStaticParams(): Promise<Params[]> {
+  if (process.env.NODE_ENV !== "production") {
+    return [];
+  }
   const paths = await listAllPaths();
   return paths.map(([section, ...path]) => ({
     section: section as string,
@@ -24,22 +28,15 @@ function segmentsOf({ section, path }: Params): string[] {
   return [section, ...(path ?? [])];
 }
 
-function findNodeCover(node: ContentNode): MediaItem | undefined {
-  return (
-    (node.coverMediaId
-      ? node.media.find((m) => m.id === node.coverMediaId)
-      : undefined) ??
-    node.media.find((m) => m.kind === "image") ??
-    node.media[0]
-  );
-}
-
 export async function generateMetadata({
   params,
 }: {
   params: Promise<Params>;
 }): Promise<Metadata> {
-  const resolved = await resolveNode(segmentsOf(await params));
+  const segments = segmentsOf(await params);
+  if (segments[0]?.includes(".")) return {};
+
+  const resolved = await resolveNode(segments, { sign: false });
   if (!resolved) return {};
   const { node } = resolved;
   const title = `${node.title} — Mateo Londoño Herrera`;
@@ -47,6 +44,7 @@ export async function generateMetadata({
     node.description ??
     `${node.title} · Portafolio de arquitectura de Mateo Londoño Herrera.`;
   const cover = findNodeCover(node);
+  const ogImageUrl = cover ? (cover.stableImageSrc ?? cover.imageSrc) : null;
 
   return {
     title,
@@ -56,7 +54,9 @@ export async function generateMetadata({
       description,
       type: "website",
       locale: "es_CO",
-      ...(cover ? { images: [{ url: cover.imageSrc, alt: cover.alt }] } : {}),
+      ...(ogImageUrl && cover
+        ? { images: [{ url: ogImageUrl, alt: cover.alt }] }
+        : {}),
     },
   };
 }
@@ -66,7 +66,10 @@ export default async function NodePage({
 }: {
   params: Promise<Params>;
 }) {
-  const resolved = await resolveNode(segmentsOf(await params));
+  const segments = segmentsOf(await params);
+  if (segments[0]?.includes(".")) notFound();
+
+  const resolved = await resolveNode(segments);
   if (!resolved) notFound();
   const { node, trail } = resolved;
 
@@ -76,7 +79,7 @@ export default async function NodePage({
   const isEmpty = node.children.length === 0 && node.media.length === 0;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16 md:py-20">
+    <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 md:py-20">
       <nav
         aria-label="Ruta de navegación"
         className="mb-8 text-xs uppercase tracking-widest text-slate-blue sm:text-sm"
@@ -149,7 +152,10 @@ export default async function NodePage({
                         src={cover.imageSrc}
                         alt={cover.alt}
                         fill
-                        unoptimized={cover.imageSrc.startsWith("/media/")}
+                        unoptimized={
+                          cover.imageSrc.startsWith("/media/") ||
+                          cover.imageSrc.startsWith("http")
+                        }
                         sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                         className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                       />

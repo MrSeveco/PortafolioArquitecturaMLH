@@ -1,5 +1,5 @@
 import type { ContentNode } from "@/types/content";
-import { loadRoots } from "./source";
+import { hydrateNodeSignedUrls, loadRoots } from "./source";
 
 export async function getRoots(): Promise<ContentNode[]> {
   return loadRoots();
@@ -8,6 +8,7 @@ export async function getRoots(): Promise<ContentNode[]> {
 /** Resuelve una ruta (sección + subsegmentos) y devuelve el nodo y su rastro de ancestros. */
 export async function resolveNode(
   segments: string[],
+  options: { sign?: boolean } = {},
 ): Promise<{ node: ContentNode; trail: ContentNode[] } | null> {
   let level = await getRoots();
   const trail: ContentNode[] = [];
@@ -17,8 +18,13 @@ export async function resolveNode(
     trail.push(next);
     level = next.children;
   }
-  const node = trail[trail.length - 1];
-  return node ? { node, trail } : null;
+  const found = trail[trail.length - 1];
+  if (!found) return null;
+
+  const node =
+    options.sign === false ? found : await hydrateNodeSignedUrls(found);
+
+  return { node, trail };
 }
 
 /** Todas las rutas publicadas existentes (para generación estática y sitemap). */

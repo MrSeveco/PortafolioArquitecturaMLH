@@ -1,12 +1,14 @@
 import { z } from "zod";
 import type { DbNode } from "@/features/nodes/types";
 import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
-import type { DbMedia } from "./types";
+import { createSignedUrlMap } from "./storage";
+import type { AdminMediaItem, DbMedia } from "./types";
+import { mediaVersionToken } from "./version";
 
 export type AdminNodeWithMedia = {
   node: DbNode;
   trail: DbNode[];
-  media: DbMedia[];
+  media: AdminMediaItem[];
 };
 
 const uuidSchema = z.string().uuid();
@@ -54,9 +56,25 @@ export async function getAdminNodeWithMedia(
     cursor = cursor.parent_id ? byId.get(cursor.parent_id) : undefined;
   }
 
-  return {
-    node,
-    trail,
-    media: (mediaRows ?? []) as DbMedia[],
-  };
+  const rawMedia = (mediaRows ?? []) as DbMedia[];
+  const previewPaths = rawMedia.map((m) =>
+    m.kind === "pdf" ? m.cover_path : m.storage_path,
+  );
+  const signedMap = await createSignedUrlMap(supabase, previewPaths, 600);
+
+  const media: AdminMediaItem[] = rawMedia.map((m) => {
+    const previewPath = m.kind === "pdf" ? m.cover_path : m.storage_path;
+    const ver = mediaVersionToken(previewPath);
+    const fallbackUrl =
+      m.kind === "pdf"
+        ? `/media/${m.id}/cover?v=${ver}`
+        : `/media/${m.id}/file?v=${ver}`;
+
+    return {
+      ...m,
+      previewUrl: (previewPath ? signedMap.get(previewPath) : undefined) ?? fallbackUrl,
+    };
+  });
+
+  return { node, trail, media };
 }

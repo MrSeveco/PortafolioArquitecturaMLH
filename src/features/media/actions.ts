@@ -6,8 +6,10 @@ import { revalidatePublicSite } from "@/features/content/revalidate";
 import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
 import {
   deleteMediaSchema,
+  isSafeNodePath,
   registerMediaSchema,
   reorderMediaSchema,
+  replaceMediaFileSchema,
   setNodeCoverSchema,
   updateMediaMetaSchema,
 } from "./schemas";
@@ -254,6 +256,71 @@ export async function deleteMediaAction(id: string): Promise<MediaActionResult> 
   }
 
   await removeMediaObjects(supabase, [row.storage_path, row.cover_path]);
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/nodes/${row.node_id}`);
+  revalidatePublicSite();
+  return { ok: true, error: null };
+}
+
+export async function replaceMediaFileAction(input: {
+  id: string;
+  target: "file" | "cover";
+  newPath: string;
+}): Promise<MediaActionResult> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: "Supabase no está configurado." };
+  }
+
+  const parsed = replaceMediaFileSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: "Parámetros de reemplazo inválidos." };
+  }
+
+  const { id, target, newPath } = parsed.data;
+
+  const { data: row } = await supabase
+    .from("node_media")
+    .select("id, node_id, kind, storage_path, cover_path")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!row) {
+    if (newPath.startsWith("nodes/")) {
+      await removeMediaObjects(supabase, [newPath]);
+    }
+    return { ok: false, error: "El archivo no existe." };
+  }
+
+  const validTarget =
+    target === "file"
+      ? row.kind === "image" && isSafeNodePath(row.node_id, newPath, "image")
+      : row.kind === "pdf" &&
+        isSafeNodePath(row.node_id, newPath, "image", "covers");
+
+  if (!validTarget) {
+    return { ok: false, error: "La nueva ruta no corresponde al tipo de archivo." };
+  }
+
+  const oldPath = target === "file" ? row.storage_path : row.cover_path;
+  const updatePayload =
+    target === "file" ? { storage_path: newPath } : { cover_path: newPath };
+
+  const { error } = await supabase
+    .from("node_media")
+    .update(updatePayload)
+    .eq("id", id);
+
+  if (error) {
+    await removeMediaObjects(supabase, [newPath]);
+    return { ok: false, error: "No se pudo guardar la imagen editada." };
+  }
+
+  if (oldPath && oldPath !== newPath) {
+    await removeMediaObjects(supabase, [oldPath]);
+  }
 
   revalidatePath("/admin");
   revalidatePath(`/admin/nodes/${row.node_id}`);

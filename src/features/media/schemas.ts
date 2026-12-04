@@ -108,3 +108,9 @@ export const mediaRouteParamsSchema = z.object({
   id: z.string().uuid(),
   variant: z.enum(["file", "cover"]),
 });
+
+export const replaceMediaFileSchema = z.object({
+  id: z.string().uuid(),
+  target: z.enum(["file", "cover"]),
+  newPath: z.string().min(1),
+});

@@ -3,8 +3,10 @@ export type MediaKind = "image" | "pdf";
 export type MediaItem = {
   id: string;
   kind: MediaKind;
-  /** Imagen a mostrar (para PDFs, su portada). */
+  /** Imagen a mostrar (URL firmada directa o ruta local). */
   imageSrc: string;
+  /** Ruta estable para Open Graph y metadatos cuando `imageSrc` es firmada. */
+  stableImageSrc?: string;
   /** Solo PDFs: enlace al documento completo. */
   href?: string;
   title: string;

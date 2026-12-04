@@ -88,6 +88,22 @@ function canvasToBlob(
   return new Promise((resolve) => canvas.toBlob(resolve, mime, quality));
 }
 
+export async function exportCanvasToWebP(
+  canvas: HTMLCanvasElement,
+  quality = 0.85,
+): Promise<{ blob: Blob; ext: "webp" | "jpg"; contentType: "image/webp" | "image/jpeg" }> {
+  const webpBlob = await canvasToBlob(canvas, "image/webp", quality);
+  if (webpBlob && webpBlob.type === "image/webp") {
+    return { blob: webpBlob, ext: "webp", contentType: "image/webp" };
+  }
+
+  const jpgBlob = await canvasToBlob(canvas, "image/jpeg", quality);
+  if (!jpgBlob) {
+    throw new Error("No se pudo comprimir la imagen.");
+  }
+  return { blob: jpgBlob, ext: "jpg", contentType: "image/jpeg" };
+}
+
 export async function optimizeImageToWebP(
   file: File,
   maxDimension = 2048,
@@ -111,17 +127,7 @@ export async function optimizeImageToWebP(
     }
 
     decoded.draw(ctx, targetW, targetH);
-
-    const webpBlob = await canvasToBlob(canvas, "image/webp", quality);
-    if (webpBlob && webpBlob.type === "image/webp") {
-      return { blob: webpBlob, ext: "webp", contentType: "image/webp" };
-    }
-
-    const jpgBlob = await canvasToBlob(canvas, "image/jpeg", quality);
-    if (!jpgBlob) {
-      throw new Error("No se pudo comprimir la imagen.");
-    }
-    return { blob: jpgBlob, ext: "jpg", contentType: "image/jpeg" };
+    return await exportCanvasToWebP(canvas, quality);
   } finally {
     decoded.dispose();
   }

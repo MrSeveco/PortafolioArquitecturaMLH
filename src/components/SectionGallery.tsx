@@ -60,7 +60,10 @@ export function SectionGallery({ items, label, aspect = "landscape" }: Props) {
                   src={img.imageSrc}
                   alt={img.alt}
                   fill
-                  unoptimized={img.imageSrc.startsWith("/media/")}
+                  unoptimized={
+                    img.imageSrc.startsWith("/media/") ||
+                    img.imageSrc.startsWith("http")
+                  }
                   sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                   className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                 />
@@ -104,7 +107,10 @@ export function SectionGallery({ items, label, aspect = "landscape" }: Props) {
                 src={active.imageSrc}
                 alt={active.alt}
                 fill
-                unoptimized={active.imageSrc.startsWith("/media/")}
+                unoptimized={
+                  active.imageSrc.startsWith("/media/") ||
+                  active.imageSrc.startsWith("http")
+                }
                 sizes="100vw"
                 className="object-contain"
                 priority
