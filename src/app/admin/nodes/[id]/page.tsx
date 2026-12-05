@@ -69,7 +69,11 @@ export default async function AdminNodeMediaPage({
           </p>
         </div>
 
-        <NodeMediaManager node={data.node} media={data.media} />
+        <NodeMediaManager
+          node={data.node}
+          media={data.media}
+          destinations={data.destinations}
+        />
       </main>
     </div>
   );

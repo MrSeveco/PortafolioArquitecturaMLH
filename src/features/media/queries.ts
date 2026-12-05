@@ -1,14 +1,22 @@
 import { z } from "zod";
-import type { DbNode } from "@/features/nodes/types";
+import { buildTree } from "@/features/nodes/tree-utils";
+import type { DbNode, TreeNode } from "@/features/nodes/types";
 import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
 import { createSignedUrlMap } from "./storage";
 import type { AdminMediaItem, DbMedia } from "./types";
 import { mediaVersionToken } from "./version";
 
+export type NodeDestination = {
+  id: string;
+  pathLabel: string;
+  depth: number;
+};
+
 export type AdminNodeWithMedia = {
   node: DbNode;
   trail: DbNode[];
   media: AdminMediaItem[];
+  destinations: NodeDestination[];
 };
 
 const uuidSchema = z.string().uuid();
@@ -56,6 +64,23 @@ export async function getAdminNodeWithMedia(
     cursor = cursor.parent_id ? byId.get(cursor.parent_id) : undefined;
   }
 
+  const tree = buildTree(allNodes, {});
+  const destinations: NodeDestination[] = [];
+  const walk = (items: TreeNode[], trailTitles: string[]) => {
+    for (const item of items) {
+      const nextTrail = [...trailTitles, item.title];
+      if (item.id !== nodeId) {
+        destinations.push({
+          id: item.id,
+          pathLabel: nextTrail.join(" › "),
+          depth: item.depth,
+        });
+      }
+      walk(item.children, nextTrail);
+    }
+  };
+  walk(tree, []);
+
   const rawMedia = (mediaRows ?? []) as DbMedia[];
   const previewPaths = rawMedia.map((m) =>
     m.kind === "pdf" ? m.cover_path : m.storage_path,
@@ -76,5 +101,5 @@ export async function getAdminNodeWithMedia(
     };
   });
 
-  return { node, trail, media };
+  return { node, trail, media, destinations };
 }

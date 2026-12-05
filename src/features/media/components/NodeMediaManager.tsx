@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { DbNode } from "@/features/nodes/types";
 import { createSupabaseBrowserClient } from "@/infrastructure/supabase/client";
 import {
   deleteMediaAction,
+  moveMediaAction,
   registerMediaAction,
   reorderMediaAction,
   replaceMediaFileAction,
@@ -18,6 +20,7 @@ import {
   validatePdfFile,
 } from "../image-optimizer";
 import { renderPdfFirstPageToFile } from "../pdf-cover";
+import type { NodeDestination } from "../queries";
 import type { AdminMediaItem, DbMedia } from "../types";
 import { mediaVersionToken } from "../version";
 import {
@@ -62,9 +65,13 @@ function MediaCard({
   index,
   total,
   isCover,
+  selected,
+  canMove,
   nodeId,
   disabled,
   onError,
+  onToggleSelect,
+  onRequestMove,
   onRequestEdit,
   onRequestDelete,
 }: {
@@ -72,9 +79,13 @@ function MediaCard({
   index: number;
   total: number;
   isCover: boolean;
+  selected: boolean;
+  canMove: boolean;
   nodeId: string;
   disabled: boolean;
   onError: (msg: string) => void;
+  onToggleSelect: (id: string) => void;
+  onRequestMove: (item: DbMedia) => void;
   onRequestEdit: (item: DbMedia, url: string) => void;
   onRequestDelete: (item: DbMedia) => void;
 }) {
@@ -129,7 +140,13 @@ function MediaCard({
   };
 
   return (
-    <li className="flex flex-col border border-slate-gray/25 bg-white">
+    <li
+      className={`flex flex-col border bg-white transition-colors ${
+        selected
+          ? "border-gold ring-1 ring-gold"
+          : "border-slate-gray/25"
+      }`}
+    >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-gray/10">
         {/* Se usa <img> nativo para enviar cookies del admin en borradores privados */}
         <img
@@ -148,6 +165,19 @@ function MediaCard({
             </span>
           )}
         </div>
+        {canMove && (
+          <label className="absolute right-2 top-2 inline-flex cursor-pointer items-center gap-1.5 bg-white/90 px-2 py-1 text-[10px] uppercase tracking-wider text-deep shadow-xs">
+            <input
+              type="checkbox"
+              checked={selected}
+              disabled={busy}
+              onChange={() => onToggleSelect(item.id)}
+              aria-label={`Seleccionar ${item.title || item.alt || "archivo"}`}
+              className="h-3.5 w-3.5 accent-deep"
+            />
+            <span>Elegir</span>
+          </label>
+        )}
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
@@ -252,6 +282,17 @@ function MediaCard({
             {isCover ? "Quitar portada" : "Usar como portada"}
           </button>
 
+          {canMove && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onRequestMove(item)}
+              className="border border-slate-gray/35 px-2.5 py-1 text-[11px] uppercase tracking-wider text-deep transition-colors hover:border-gold hover:text-gold disabled:opacity-50"
+            >
+              Mover
+            </button>
+          )}
+
           {item.kind === "pdf" && (
             <a
               href={`/media/${item.id}/file`}
@@ -280,12 +321,15 @@ function MediaCard({
 export function NodeMediaManager({
   node,
   media,
+  destinations,
 }: {
   node: DbNode;
   media: AdminMediaItem[];
+  destinations: NodeDestination[];
 }) {
   const router = useRouter();
   const dialogTitleId = useId();
+  const moveDialogTitleId = useId();
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -308,6 +352,21 @@ export function NodeMediaManager({
   const [editorTarget, setEditorTarget] = useState<EditorTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DbMedia | null>(null);
   const [isDeleting, startDelete] = useTransition();
+
+  const [selectedMediaIds, setSelectedMediaIds] = useState<Set<string>>(new Set());
+  const [bulkTargetNodeId, setBulkTargetNodeId] = useState<string>(
+    () => destinations[0]?.id ?? "",
+  );
+  const [moveSingleTarget, setMoveSingleTarget] = useState<DbMedia | null>(null);
+  const [singleTargetNodeId, setSingleTargetNodeId] = useState<string>(
+    () => destinations[0]?.id ?? "",
+  );
+  const [moveNotice, setMoveNotice] = useState<{
+    count: number;
+    targetId: string;
+    targetTitle: string;
+  } | null>(null);
+  const [isMoving, startMove] = useTransition();
 
   const pendingUrlsRef = useRef<string[]>([]);
   useEffect(() => {
@@ -333,18 +392,40 @@ export function NodeMediaManager({
   }, [coverFile]);
 
   useEffect(() => {
-    if (!deleteTarget) return;
+    if (!deleteTarget && !moveSingleTarget) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isDeleting) setDeleteTarget(null);
+      if (e.key !== "Escape") return;
+      if (deleteTarget && !isDeleting) setDeleteTarget(null);
+      if (moveSingleTarget && !isMoving) setMoveSingleTarget(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [deleteTarget, isDeleting]);
+  }, [deleteTarget, isDeleting, moveSingleTarget, isMoving]);
+
+  useEffect(() => {
+    const validIds = new Set(media.map((m) => m.id));
+    setSelectedMediaIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [media]);
+
+  useEffect(() => {
+    const firstId = destinations[0]?.id ?? "";
+    const validDest = new Set(destinations.map((d) => d.id));
+    setBulkTargetNodeId((prev) => (validDest.has(prev) ? prev : firstId));
+    setSingleTargetNodeId((prev) => (validDest.has(prev) ? prev : firstId));
+  }, [destinations]);
 
   const handleSelectImages = (files: FileList | null) => {
     const nextFiles = Array.from(files ?? []);
@@ -697,6 +778,52 @@ export function NodeMediaManager({
     });
   };
 
+  const toggleMediaSelection = (id: string) => {
+    setSelectedMediaIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedMediaIds.size === media.length) {
+      setSelectedMediaIds(new Set());
+    } else {
+      setSelectedMediaIds(new Set(media.map((m) => m.id)));
+    }
+  };
+
+  const executeMove = (
+    mediaIds: string[],
+    targetNodeId: string,
+    onSuccess?: () => void,
+  ) => {
+    if (mediaIds.length === 0 || !targetNodeId) return;
+    setErrors([]);
+    setMoveNotice(null);
+    startMove(async () => {
+      const res = await moveMediaAction({ mediaIds, targetNodeId });
+      if (!res.ok) {
+        setErrors([res.error ?? "No se pudieron transferir los archivos."]);
+        return;
+      }
+      setSelectedMediaIds((prev) => {
+        const next = new Set(prev);
+        for (const id of mediaIds) next.delete(id);
+        return next;
+      });
+      setMoveNotice({
+        count: res.movedCount ?? mediaIds.length,
+        targetId: targetNodeId,
+        targetTitle: res.targetTitle ?? "nodo destino",
+      });
+      onSuccess?.();
+      router.refresh();
+    });
+  };
+
   return (
     <div className="space-y-10">
       <section className="border border-slate-gray/25 bg-white p-5 sm:p-6">
@@ -1033,9 +1160,81 @@ export function NodeMediaManager({
       </section>
 
       <section>
-        <h2 className="mb-4 font-display text-xl uppercase tracking-wide text-deep">
-          Archivos cargados ({media.length})
-        </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-xl uppercase tracking-wide text-deep">
+            Archivos cargados ({media.length})
+          </h2>
+
+          {media.length > 0 && destinations.length > 0 && (
+            <button
+              type="button"
+              disabled={uploading || isMoving}
+              onClick={toggleSelectAll}
+              className="border border-slate-gray/35 bg-white px-3 py-1.5 font-display text-[11px] uppercase tracking-wider text-slate-blue transition-colors hover:border-gold hover:text-deep disabled:opacity-50"
+            >
+              {selectedMediaIds.size === media.length
+                ? "Quitar selección"
+                : "Seleccionar todos"}
+            </button>
+          )}
+        </div>
+
+        {moveNotice && (
+          <div
+            role="status"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-900"
+          >
+            <span>
+              Se{" "}
+              {moveNotice.count === 1 ? "transfirió 1 archivo" : `transfirieron ${moveNotice.count} archivos`}{" "}
+              a <strong>{moveNotice.targetTitle}</strong>.
+            </span>
+            <Link
+              href={`/admin/nodes/${moveNotice.targetId}`}
+              className="font-display uppercase tracking-wider text-deep underline hover:text-gold"
+            >
+              Ir a «{moveNotice.targetTitle}» →
+            </Link>
+          </div>
+        )}
+
+        {selectedMediaIds.size > 0 && destinations.length > 0 && (
+          <div className="mb-5 flex flex-col gap-3 border border-gold/60 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+            <span className="font-display text-xs uppercase tracking-wider text-deep">
+              {selectedMediaIds.size}{" "}
+              {selectedMediaIds.size === 1
+                ? "archivo seleccionado"
+                : "archivos seleccionados"}
+            </span>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <select
+                aria-label="Nodo destino para transferir archivos seleccionados"
+                disabled={isMoving}
+                value={bulkTargetNodeId}
+                onChange={(e) => setBulkTargetNodeId(e.target.value)}
+                className="border border-slate-gray/35 bg-paper px-3 py-2 text-xs text-carbon focus:border-gold focus:outline-none"
+              >
+                {destinations.map((dest) => (
+                  <option key={dest.id} value={dest.id}>
+                    {dest.pathLabel} (N{dest.depth})
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                disabled={isMoving || !bulkTargetNodeId}
+                onClick={() =>
+                  executeMove(Array.from(selectedMediaIds), bulkTargetNodeId)
+                }
+                className="bg-deep px-4 py-2 font-display text-xs uppercase tracking-widest text-white transition-colors hover:bg-gold hover:text-carbon disabled:opacity-50"
+              >
+                {isMoving ? "Transfiriendo..." : "Mover a nodo"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {media.length === 0 ? (
           <div className="border border-dashed border-slate-gray/60 bg-white px-6 py-14 text-center text-sm text-slate-blue">
@@ -1050,9 +1249,18 @@ export function NodeMediaManager({
                 index={idx}
                 total={media.length}
                 isCover={node.cover_media_id === item.id}
+                selected={selectedMediaIds.has(item.id)}
+                canMove={destinations.length > 0}
                 nodeId={node.id}
-                disabled={uploading}
+                disabled={uploading || isMoving}
                 onError={(msg) => setErrors([msg])}
+                onToggleSelect={toggleMediaSelection}
+                onRequestMove={(targetItem) => {
+                  setSingleTargetNodeId(
+                    bulkTargetNodeId || destinations[0]?.id || "",
+                  );
+                  setMoveSingleTarget(targetItem);
+                }}
                 onRequestEdit={(targetItem, url) =>
                   setEditorTarget({ mode: "uploaded", item: targetItem, url })
                 }
@@ -1090,6 +1298,82 @@ export function NodeMediaManager({
           onCancel={() => setEditorTarget(null)}
           onApply={handleEditorApply}
         />
+      )}
+
+      {moveSingleTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={moveDialogTitleId}
+          onClick={() => {
+            if (!isMoving) setMoveSingleTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-carbon/70 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md border border-slate-gray/30 bg-white p-6"
+          >
+            <p className="font-display text-xs uppercase tracking-[0.25em] text-gold">
+              Transferir archivo
+            </p>
+            <h3
+              id={moveDialogTitleId}
+              className="mt-2 font-display text-xl uppercase tracking-wide text-deep"
+            >
+              Mover «{moveSingleTarget.title || moveSingleTarget.alt || "archivo"}»
+            </h3>
+            <p className="mt-2 text-xs text-slate-blue">
+              El archivo se reasignará directamente al nodo elegido sin volver a
+              subirse.
+            </p>
+
+            <div className="mt-4">
+              <label
+                htmlFor="single-move-target"
+                className="mb-1.5 block font-display text-xs uppercase tracking-widest text-slate-blue"
+              >
+                Nodo destino
+              </label>
+              <select
+                id="single-move-target"
+                disabled={isMoving}
+                value={singleTargetNodeId}
+                onChange={(e) => setSingleTargetNodeId(e.target.value)}
+                className="w-full border border-slate-gray/40 bg-paper px-3 py-2 text-sm text-carbon focus:border-gold focus:outline-none"
+              >
+                {destinations.map((dest) => (
+                  <option key={dest.id} value={dest.id}>
+                    {dest.pathLabel} (N{dest.depth})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={isMoving}
+                onClick={() => setMoveSingleTarget(null)}
+                className="border border-slate-gray/40 px-4 py-2 font-display text-xs uppercase tracking-widest text-slate-blue hover:border-deep hover:text-deep disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isMoving || !singleTargetNodeId}
+                onClick={() =>
+                  executeMove([moveSingleTarget.id], singleTargetNodeId, () =>
+                    setMoveSingleTarget(null),
+                  )
+                }
+                className="bg-deep px-5 py-2 font-display text-xs uppercase tracking-widest text-white transition-colors hover:bg-gold hover:text-carbon disabled:opacity-60"
+              >
+                {isMoving ? "Transfiriendo..." : "Transferir"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {deleteTarget && (

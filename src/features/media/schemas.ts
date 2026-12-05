@@ -114,3 +114,11 @@ export const replaceMediaFileSchema = z.object({
   target: z.enum(["file", "cover"]),
   newPath: z.string().min(1),
 });
+
+export const moveMediaSchema = z.object({
+  mediaIds: z
+    .array(z.string().uuid())
+    .min(1, "Selecciona al menos un archivo.")
+    .max(100, "Puedes mover hasta 100 archivos a la vez."),
+  targetNodeId: z.string().uuid("Selecciona un nodo destino válido."),
+});

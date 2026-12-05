@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@/infrastructure/supabase/server";
 import {
   deleteMediaSchema,
   isSafeNodePath,
+  moveMediaSchema,
   registerMediaSchema,
   reorderMediaSchema,
   replaceMediaFileSchema,
@@ -326,4 +327,119 @@ export async function replaceMediaFileAction(input: {
   revalidatePath(`/admin/nodes/${row.node_id}`);
   revalidatePublicSite();
   return { ok: true, error: null };
+}
+
+export async function moveMediaAction(input: {
+  mediaIds: string[];
+  targetNodeId: string;
+}): Promise<MediaActionResult & { movedCount?: number; targetTitle?: string }> {
+  await requireAdmin();
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { ok: false, error: "Supabase no está configurado." };
+  }
+
+  const parsed = moveMediaSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Parámetros inválidos.",
+    };
+  }
+
+  const uniqueIds = Array.from(new Set(parsed.data.mediaIds));
+  const { targetNodeId } = parsed.data;
+
+  const { data: targetNode } = await supabase
+    .from("nodes")
+    .select("id, title")
+    .eq("id", targetNodeId)
+    .maybeSingle();
+
+  if (!targetNode) {
+    return { ok: false, error: "El nodo destino no existe." };
+  }
+
+  const { data: selectedRows, error: fetchError } = await supabase
+    .from("node_media")
+    .select("id, node_id, sort_order")
+    .in("id", uniqueIds)
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: true });
+
+  if (fetchError || !selectedRows) {
+    return { ok: false, error: "No se pudieron consultar los archivos." };
+  }
+
+  const movingRows = (
+    selectedRows as { id: string; node_id: string; sort_order: number }[]
+  ).filter((r) => r.node_id !== targetNodeId);
+
+  if (movingRows.length === 0) {
+    return {
+      ok: false,
+      error: "Los archivos seleccionados ya están en ese nodo.",
+    };
+  }
+
+  const movingIds = movingRows.map((r) => r.id);
+  const sourceNodeIds = Array.from(new Set(movingRows.map((r) => r.node_id)));
+
+  // Liberar cover_media_id en nodos origen antes de cambiar node_id (FK compuesta nodes_cover_fk).
+  const { error: clearCoverError } = await supabase
+    .from("nodes")
+    .update({ cover_media_id: null })
+    .in("id", sourceNodeIds)
+    .in("cover_media_id", movingIds);
+
+  if (clearCoverError) {
+    return { ok: false, error: "No se pudo liberar la portada de origen." };
+  }
+
+  const { data: lastRows } = await supabase
+    .from("node_media")
+    .select("sort_order")
+    .eq("node_id", targetNodeId)
+    .order("sort_order", { ascending: false })
+    .limit(1);
+
+  const last = (lastRows ?? [])[0] as { sort_order: number } | undefined;
+  const startOrder = last ? last.sort_order + 1 : 0;
+
+  let movedCount = 0;
+  for (let i = 0; i < movingRows.length; i++) {
+    const row = movingRows[i]!;
+    const { error: moveError } = await supabase
+      .from("node_media")
+      .update({ node_id: targetNodeId, sort_order: startOrder + i })
+      .eq("id", row.id);
+
+    if (moveError) {
+      revalidatePath("/admin");
+      revalidatePath(`/admin/nodes/${targetNodeId}`);
+      for (const srcId of sourceNodeIds) {
+        revalidatePath(`/admin/nodes/${srcId}`);
+      }
+      revalidatePublicSite();
+      return {
+        ok: false,
+        error: "No se pudieron transferir todos los archivos.",
+      };
+    }
+    movedCount++;
+  }
+
+  revalidatePath("/admin");
+  revalidatePath(`/admin/nodes/${targetNodeId}`);
+  for (const srcId of sourceNodeIds) {
+    revalidatePath(`/admin/nodes/${srcId}`);
+  }
+  revalidatePublicSite();
+
+  return {
+    ok: true,
+    error: null,
+    movedCount,
+    targetTitle: targetNode.title,
+  };
 }
